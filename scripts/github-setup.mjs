@@ -4,6 +4,7 @@
 // Uso (na pasta do projeto):
 //   node github-setup.mjs detect [--owner X] [--project N] [--analista login]...
 //   node github-setup.mjs apply [--ficha arq] [--dry-run]
+//   node github-setup.mjs card-inspect <ID>
 //   node github-setup.mjs card-start <ID> [--tipo feature|fix] [--desc texto] [--dry-run]
 //   node github-setup.mjs card-pr <ID> [--atribuicao "texto"] [--dry-run]
 //   node github-setup.mjs card-block <ID> --motivo "texto"
@@ -25,7 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { aplicar } from './governanca/apply.mjs';
-import { cardBlock, cardPr, cardQueue, cardStart } from './governanca/cartao.mjs';
+import { cardBlock, cardInspect, cardPr, cardQueue, cardStart } from './governanca/cartao.mjs';
 import { detect } from './governanca/detect.mjs';
 import { ErroGov } from './governanca/erros.mjs';
 import { ativarIdentidade, exigirSeparacao } from './governanca/identidade.mjs';
@@ -120,6 +121,8 @@ function rodar(argv, cwd) {
       if (r.ficha) gravarFicha(cwd, r.ficha, arq);
       return r;
     }
+    case 'card-inspect':
+      return cardInspect(cwd, comoAgente(), o._[0]);
     case 'card-start':
       return cardStart(cwd, comoAgente(), o._[0], { tipo: o.tipo, desc: o.desc, dryRun: o.dryRun });
     case 'card-pr':
@@ -128,7 +131,7 @@ function rodar(argv, cwd) {
       return cardBlock(comoAgente(), o._[0], { motivo: o.motivo });
     case 'card-queue': {
       const ids = (o.ids ? o.ids.split(',') : o._.flatMap((x) => x.split(','))).map((x) => x.trim()).filter(Boolean);
-      return cardQueue(comoAgente(), ids);
+      return cardQueue(comoAgente(), ids, cwd);
     }
     case 'review-check':
       return reviewCheck(cwd, comoAgente(), o._[0]);
@@ -173,7 +176,7 @@ function rodar(argv, cwd) {
     default:
       throw new ErroGov(
         'PARAMETRO',
-        `Subcomando desconhecido: ${sub ?? '(nenhum)'}. Use detect | apply | card-start | card-pr | card-block | card-queue | review-check | review-record | review-decide | card-hom | card-sign | card-merge | card-prd | release-check | release-publish | sprint-inspect | sprint-plan | sprint-apply.`,
+        `Subcomando desconhecido: ${sub ?? '(nenhum)'}. Use detect | apply | card-inspect | card-start | card-pr | card-block | card-queue | review-check | review-record | review-decide | card-hom | card-sign | card-merge | card-prd | release-check | release-publish | sprint-inspect | sprint-plan | sprint-apply.`,
       );
   }
 }

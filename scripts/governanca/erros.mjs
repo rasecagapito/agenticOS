@@ -67,6 +67,7 @@ export const ERROS = {
   CAMPOS_SPRINT_AUSENTES: 'O GitHub Project não possui todos os campos de sprint (Funcionalidade, Camada, Tamanho, Iteração).',
   CONFIRMACAO_SPRINT: 'Exiba a tabela de planejamento e só aplique no Project após o "ok" do usuário (--confirmo-sprint).',
   CARTAO_BLOQUEADO: 'O cartão travou durante a execução e recebeu comentário BLOQUEIO: na issue.',
+  SUBATIVIDADES_PENDENTES: 'Ainda existem subatividades não concluídas ([ ]) em tasks.md. Conclua todas as subatividades do cartão/SPEC antes de abrir o PR ou registre BLOQUEIO: se houver impedimento.',
 };
 
 export class ErroGov extends Error {

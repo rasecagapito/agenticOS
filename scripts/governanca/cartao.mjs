@@ -31,7 +31,98 @@ export function moverCartao(ficha, itemId, chave) {
   gh(['project', 'item-edit', '--id', itemId, '--project-id', ficha.project.id, '--field-id', ficha.project.campo_status_id, '--single-select-option-id', opcao]);
 }
 
-export function textoTask({ id, desc, titulo, repo, branch, agora }) {
+function inferirTipo({ titulo = '', labels = [] } = {}) {
+  const ls = labels.map((l) => String(typeof l === 'string' ? l : l?.name || '').toLowerCase());
+  return ls.some((l) => /\b(bug|fix|hotfix)\b/.test(l)) || /\b(bug|corrig|fix|erro|falha)\b/i.test(titulo) ? 'fix' : 'feature';
+}
+
+export function lerIssueDetalhes(ficha, id) {
+  const r = gh(['issue', 'view', String(id), '--repo', ficha.repo, '--json', 'number,title,body,url,labels'], { permitirFalha: true });
+  if (r.code !== 0 || !String(r.stdout || '').trim()) return { body: '', labels: [] };
+  try {
+    const j = JSON.parse(r.stdout);
+    return { title: j?.title || '', body: j?.body || '', url: j?.url || '', labels: j?.labels || [] };
+  } catch {
+    return { body: '', labels: [] };
+  }
+}
+
+function extrairChecklists(texto, origem) {
+  const itens = [];
+  let cerca = false;
+  for (const linha of String(texto || '').replace(/\r\n/g, '\n').split('\n')) {
+    if (/^\s*```/.test(linha)) {
+      cerca = !cerca;
+      continue;
+    }
+    if (cerca) continue;
+    const m = linha.match(/^\s*[-*]\s+\[([ xX])\]\s+(?:\d+\.\s+)?(.+?)\s*$/);
+    if (m) itens.push({ texto: m[2].trim(), feita: m[1].toLowerCase() === 'x', origem });
+  }
+  return itens;
+}
+
+// Extrai SPECs vinculadas (linhas SPEC:/SPECs: ou caminhos *.md de spec) e subatividades (- [ ]) da issue e das SPECs no disco.
+export function extrairContextoIssue(body = '', cwd = null) {
+  const texto = String(body || '').replace(/\r\n/g, '\n');
+  const specsVistas = new Set();
+  const specs = [];
+  const addSpec = (raw) => {
+    const limpo = String(raw || '').trim().replace(/^`+|`+$/g, '').replace(/^\.\//, '');
+    if (!limpo || !/\.md$/i.test(limpo) || /^https?:/i.test(limpo)) return;
+    if (specsVistas.has(limpo)) return;
+    specsVistas.add(limpo);
+    specs.push(limpo);
+  };
+  let cerca = false;
+  for (const l of texto.split('\n')) {
+    if (/^\s*```/.test(l)) {
+      cerca = !cerca;
+      continue;
+    }
+    if (cerca) continue;
+    if (/^\s*(?:[-*]\s+)?(?:\*\*)?specs?(?:\*\*)?\s*:/i.test(l)) {
+      for (const m of l.matchAll(/`([^`]+\.md)`/gi)) addSpec(m[1]);
+      for (const m of l.matchAll(/\[[^\]]+\]\(([^)]+\.md)\)/gi)) addSpec(m[1]);
+      for (const m of l.matchAll(/(?:^|[\s,])([A-Za-z0-9_./-]+\.md)(?=$|[\s,;])/gi)) addSpec(m[1]);
+    } else {
+      for (const m of l.matchAll(/(?:docs\/(?:superpowers\/)?specs|specs)\/[A-Za-z0-9_./-]+\.md/gi)) addSpec(m[0]);
+    }
+  }
+  const subatividades = [];
+  const subVistas = new Set();
+  const addSub = (item) => {
+    const k = item.texto.trim().toLowerCase();
+    if (!k || subVistas.has(k)) return;
+    subVistas.add(k);
+    subatividades.push(item);
+  };
+  for (const item of extrairChecklists(texto, 'issue')) addSub(item);
+  if (cwd) {
+    const raiz = path.resolve(cwd);
+    for (const spec of specs) {
+      const abs = path.resolve(raiz, spec);
+      if (!abs.startsWith(`${raiz}${path.sep}`) || !fs.existsSync(abs)) continue;
+      for (const item of extrairChecklists(fs.readFileSync(abs, 'utf8'), spec)) addSub(item);
+    }
+  }
+  return { specs, subatividades };
+}
+
+export function subatividadesPendentes(cwd, id) {
+  const dirChanges = path.join(cwd, 'changes');
+  if (!fs.existsSync(dirChanges)) return [];
+  const pasta = fs.readdirSync(dirChanges).find((x) => x.startsWith(`${id}-`) && fs.existsSync(path.join(dirChanges, x, 'tasks.md')));
+  if (!pasta) return [];
+  const txt = fs.readFileSync(path.join(dirChanges, pasta, 'tasks.md'), 'utf8');
+  return extrairChecklists(txt, `changes/${pasta}/tasks.md`).filter((i) => !i.feita).map((i) => i.texto);
+}
+
+export function textoTask({ id, desc, titulo, repo, branch, agora, specs = [], subatividades = [] }) {
+  const blocoSpecs = specs.length ? `\n## SPECs vinculadas\n${specs.map((s) => `- \`${s}\``).join('\n')}\n` : '';
+  const blocoSubs = subatividades.length
+    ? `\n## Subatividades\n${subatividades.map((s) => `- [${s.feita ? 'x' : ' '}] ${s.texto}${s.origem && s.origem !== 'issue' ? ` _(${s.origem})_` : ''}`).join('\n')}\n`
+    : '';
   return `# TASK-${id} — ${titulo}
 
 | Campo | Valor |
@@ -44,38 +135,96 @@ export function textoTask({ id, desc, titulo, repo, branch, agora }) {
 
 ## Plano
 Ver \`changes/${id}-${desc}/\` (proposal.md, tasks.md).
-
+${blocoSpecs}${blocoSubs}
 ## Histórico
 - ${agora} — cartão movido para Em andamento; branch criada.
 `;
 }
 
-export function cardStart(cwd, ficha, id, { tipo = 'feature', desc, dryRun = false } = {}) {
-  if (!['feature', 'fix'].includes(tipo)) throw new ErroGov('PARAMETRO', '--tipo deve ser feature ou fix.');
+export function cardInspect(cwd, ficha, id) {
+  if (!/^\d+$/.test(String(id))) throw new ErroGov('PARAMETRO', 'O ID do cartão é o número da issue.');
+  const n = Number(id);
+  const c = acharCartao(ficha, n);
+  const issue = lerIssueDetalhes(ficha, n);
+  const ctx = extrairContextoIssue(issue.body, cwd);
+  const pendentesLocais = subatividadesPendentes(cwd, n);
+  return {
+    ok: true,
+    id: n,
+    titulo: c.titulo,
+    status: c.status,
+    tipo_sugerido: inferirTipo({ titulo: c.titulo, labels: [...(c.labels || []), ...(issue.labels || [])] }),
+    specs: ctx.specs,
+    subatividades: ctx.subatividades,
+    pendentes_locais: pendentesLocais,
+  };
+}
+
+export function cardStart(cwd, ficha, id, { tipo, desc, dryRun = false } = {}) {
+  if (tipo !== undefined && !['feature', 'fix'].includes(tipo)) throw new ErroGov('PARAMETRO', '--tipo deve ser feature ou fix.');
   if (!/^\d+$/.test(String(id))) throw new ErroGov('PARAMETRO', 'O ID do cartão é o número da issue.');
   const c = acharCartao(ficha, id);
   if (norm(c.status) !== norm(ficha.colunas.a_fazer))
     throw new ErroGov('CARTAO_FORA_DE_A_FAZER', `Cartão #${id} está em "${c.status || 'sem coluna'}"; mova para "${ficha.colunas.a_fazer}".`);
   if (!arvoreLimpa(cwd)) throw new ErroGov('ARVORE_SUJA');
+  const issue = lerIssueDetalhes(ficha, id);
+  const tipoEfetivo = tipo || inferirTipo({ titulo: c.titulo, labels: [...(c.labels || []), ...(issue.labels || [])] });
+  const ctx = extrairContextoIssue(issue.body, cwd);
   const d = slug(desc || c.titulo) || `cartao-${id}`;
-  const branch = nomeBranch(ficha, tipo, id, d);
+  const branch = nomeBranch(ficha, tipoEfetivo, id, d);
   const task = caminhoTask(id, d);
   if (branchExiste(cwd, branch)) throw new ErroGov('BRANCH_EXISTE', `A branch ${branch} já existe. Retome nela (git switch ${branch}) ou pare.`);
   const principal = ficha.branch_principal;
+  const pastaChange = `changes/${id}-${d}`;
+  const gerarPlanoAuto = ehModoChat(ficha) && (ctx.specs.length > 0 || ctx.subatividades.length > 0) && !fs.existsSync(path.join(cwd, pastaChange));
   const acoes = [
     `git fetch origin ${principal}`,
     `git switch --no-track -c ${branch} origin/${principal}`,
     `criar ${task}`,
+    ...(gerarPlanoAuto ? [`criar ${pastaChange}/proposal.md e tasks.md (${ctx.specs.length} spec(s), ${ctx.subatividades.length} subatividade(s))`] : []),
     `git commit (TASK-${id})`,
     `mover cartão #${id} → ${ficha.colunas.em_andamento}`,
   ];
-  if (dryRun) return { ok: true, dry_run: true, branch, task, acoes };
+  if (dryRun) return { ok: true, dry_run: true, tipo: tipoEfetivo, branch, task, specs: ctx.specs, subatividades: ctx.subatividades, acoes };
   git(cwd, ['fetch', 'origin', principal]);
   git(cwd, ['switch', '--no-track', '-c', branch, `origin/${principal}`]);
   const abs = path.join(cwd, task);
   fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, textoTask({ id, desc: d, titulo: c.titulo, repo: ficha.repo, branch, agora: new Date().toISOString() }));
-  git(cwd, ['add', task]);
+  fs.writeFileSync(
+    abs,
+    textoTask({ id, desc: d, titulo: c.titulo, repo: ficha.repo, branch, agora: new Date().toISOString(), specs: ctx.specs, subatividades: ctx.subatividades }),
+  );
+  const paraAdd = [task];
+  if (gerarPlanoAuto) {
+    const absChange = path.join(cwd, pastaChange);
+    fs.mkdirSync(absChange, { recursive: true });
+    const criteriosLista = ctx.subatividades.length ? ctx.subatividades.map((s) => `- ${s.texto}`).join('\n') : `- Entregar ${c.titulo}`;
+    const prop = [
+      `# Mudança: ${id}-${d}`,
+      '',
+      `## Cartão: #${id}`,
+      '',
+      '## Porquê',
+      `Execução completa do cartão #${id} (${c.titulo}) com todas as suas subatividades e SPECs vinculadas.`,
+      '',
+      ...(ctx.specs.length ? ['## SPECs vinculadas', ...ctx.specs.map((s) => `- \`${s}\``), ''] : []),
+      '## Critérios de aceite',
+      criteriosLista,
+      '',
+    ].join('\n');
+    const tasksTxt = [
+      `# Tarefas: ${id}-${d}`,
+      '',
+      ...(ctx.subatividades.length
+        ? ctx.subatividades.map((s, i) => `- [${s.feita ? 'x' : ' '}] ${i + 1}. ${s.texto}${s.origem && s.origem !== 'issue' ? ` _(${s.origem})_` : ''}`)
+        : [`- [ ] 1. Executar atividade principal do cartão #${id} (${c.titulo})`]),
+      '',
+    ].join('\n');
+    fs.writeFileSync(path.join(absChange, 'proposal.md'), prop);
+    fs.writeFileSync(path.join(absChange, 'tasks.md'), tasksTxt);
+    paraAdd.push(`${pastaChange}/proposal.md`, `${pastaChange}/tasks.md`);
+  }
+  git(cwd, ['add', ...paraAdd]);
   git(cwd, ['commit', '-q', '-m', `docs(task): TASK-${id} ${d}`]);
   try {
     moverCartao(ficha, c.itemId, 'em_andamento');
@@ -83,7 +232,7 @@ export function cardStart(cwd, ficha, id, { tipo = 'feature', desc, dryRun = fal
     if (!(e instanceof ErroGov)) throw e;
     throw new ErroGov(e.codigo, `${e.message} Branch ${branch} e TASK já criados; mova o cartão #${id} para "${ficha.colunas.em_andamento}" no Project à mão.`);
   }
-  return { ok: true, branch, task, acoes };
+  return { ok: true, tipo: tipoEfetivo, branch, task, specs: ctx.specs, subatividades: ctx.subatividades, acoes };
 }
 
 function resumoProposal(cwd, id) {
@@ -199,6 +348,12 @@ export function cardPr(cwd, ficha, id, { dryRun = false, atribuicao = '' } = {})
   const sujos = arquivosSujos(cwd);
   if (sujos.length) throw new ErroGov('ARVORE_SUJA', `Alterações fora do commit (ignore artefatos no .gitignore): ${sujos.slice(0, 5).join(', ')}`);
   const modoChat = ehModoChat(ficha);
+  if (modoChat) {
+    const pendentes = subatividadesPendentes(cwd, Number(id));
+    if (pendentes.length) {
+      throw new ErroGov('SUBATIVIDADES_PENDENTES', `Subatividades pendentes em tasks.md: ${pendentes.slice(0, 5).join('; ')}`);
+    }
+  }
   const exigirSup = !modoChat || ficha.supervisor_obrigatorio === true;
   let supervisor = null;
   let gate = null;
@@ -282,7 +437,7 @@ export function cardBlock(ficha, id, { motivo = '' } = {}) {
 }
 
 // Prepara uma fila ordenada de 1..N cartões para execução autônoma contínua (/cartao tocar).
-export function cardQueue(ficha, ids) {
+export function cardQueue(ficha, ids, cwd = null) {
   if (!Array.isArray(ids) || ids.length === 0) throw new ErroGov('PARAMETRO', 'Informe ao menos um ID de cartão.');
   const { owner, number } = ficha.project;
   const lista = ghJson(['project', 'item-list', String(number), '--owner', owner, '--format', 'json', '--limit', '1000']);
@@ -301,8 +456,10 @@ export function cardQueue(ficha, ids) {
     const cam = item[ficha.sprint?.campos?.camada || 'Camada'] ?? item.camada;
     if (Array.isArray(cam) && cam.length > 1) throw new ErroGov('MULTICAMADA_SEM_QUEBRA', `Cartão #${n} tem múltiplas camadas e precisa ser quebrado.`);
     const titulo = item.content?.title || item.title || `cartao-${n}`;
-    const labels = (item.labels || []).map((l) => String(typeof l === 'string' ? l : l?.name || '').toLowerCase());
-    const tipo = labels.some((l) => /\b(bug|fix|hotfix)\b/.test(l)) || /\b(bug|corrig|fix|erro|falha)\b/i.test(titulo) ? 'fix' : 'feature';
+    const body = item.content?.body ?? (cwd ? lerIssueDetalhes(ficha, n).body : '');
+    const issueLabels = !item.labels?.length && cwd ? lerIssueDetalhes(ficha, n).labels : [];
+    const ctx = extrairContextoIssue(body, cwd);
+    const tipo = inferirTipo({ titulo, labels: [...(item.labels || []), ...(issueLabels || [])] });
     const d = slug(titulo) || `cartao-${n}`;
     fila.push({
       id: n,
@@ -311,6 +468,8 @@ export function cardQueue(ficha, ids) {
       desc: d,
       branch: nomeBranch(ficha, tipo, n, d),
       task: caminhoTask(n, d),
+      specs: ctx.specs,
+      subatividades: ctx.subatividades,
       publicar_hom_automatico: fila.length === 0 && !!ficha.deploy_hom,
       modo_aprovacao: ehModoChat(ficha) ? 'chat' : 'github_review',
       supervisor_obrigatorio: !!ficha.supervisor_obrigatorio,

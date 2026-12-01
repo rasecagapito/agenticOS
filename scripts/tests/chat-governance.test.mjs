@@ -228,3 +228,92 @@ test('install-governanca no modo chat instala git-pr-merge.md e não cria CODEOW
   assert.ok(fs.existsSync(path.join(dir, 'automation', 'procedures', 'git-pr-merge.md')));
   assert.equal(fs.existsSync(path.join(dir, '.github', 'CODEOWNERS')), false);
 });
+
+test('cartão macro + SPECs + subatividades: extrai, gera tasks.md automático e bloqueia PR até concluir 100%', async () => {
+  const { fichaPadrao } = await imp('ficha.mjs');
+  const { cardInspect, cardPr, cardStart, extrairContextoIssue } = await imp('cartao.mjs');
+  const { dir, g } = repoComBare();
+
+  // Cria duas SPECs no repo com subatividades (e uma repetida com a issue para testar deduplicação)
+  fs.mkdirSync(path.join(dir, 'docs', 'specs'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'docs', 'specs', 'doc-api.md'),
+    '# SPEC API\n- [ ] Escrever guia da API\n- [ ] Adicionar exemplos de payloads\n',
+  );
+  fs.writeFileSync(
+    path.join(dir, 'docs', 'specs', 'doc-ui.md'),
+    '# SPEC UI\n- [ ] Documentar telas\n',
+  );
+  g('add', 'docs/specs/doc-api.md', 'docs/specs/doc-ui.md');
+  g('commit', '-qm', 'docs: adiciona specs');
+  g('push', '-q', 'origin', 'main');
+
+  const bodyIssue = [
+    'Cartão de documentação geral',
+    'SPECs: `docs/specs/doc-api.md`, [UI](docs/specs/doc-ui.md)',
+    '',
+    '## Subatividades',
+    '- [ ] Escrever guia da API',
+    '- [ ] Atualizar README principal',
+  ].join('\n');
+
+  const ctx = extrairContextoIssue(bodyIssue, dir);
+  assert.deepEqual(ctx.specs, ['docs/specs/doc-api.md', 'docs/specs/doc-ui.md']);
+  assert.deepEqual(
+    ctx.subatividades.map((s) => s.texto),
+    ['Escrever guia da API', 'Atualizar README principal', 'Adicionar exemplos de payloads', 'Documentar telas'],
+  );
+
+  const f = fichaPadrao({
+    repo: 'dono/app',
+    modo_colunas: 'scrum',
+    project: { owner: 'dono', number: 3, url: 'https://github.com/users/dono/projects/3', id: 'PVT_1', campo_status_id: 'FLD_S' },
+    colunas_ids: { backlog: 'o1', a_fazer: 'o2', em_andamento: 'o3', em_validacao: 'o4', concluido: 'o5' },
+    analistas: ['dono'],
+    comando_testes: 'node -e "process.exit(0)"',
+  });
+
+  cenario([
+    ok('^project item-list 3', { items: [{ id: 'ITEM_202', status: 'A Fazer', content: { number: 202, title: 'Documentação geral do projeto', repository: 'dono/app' } }] }),
+    ok('^issue view 202', { number: 202, title: 'Documentação geral do projeto', body: bodyIssue, labels: [] }),
+    ok('^project item-edit', {}),
+  ]);
+
+  const insp = cardInspect(dir, f, 202);
+  assert.equal(insp.tipo_sugerido, 'feature');
+  assert.equal(insp.specs.length, 2);
+  assert.equal(insp.subatividades.length, 4);
+
+  // cardStart sem --tipo nem --desc: infere automaticamente e cria TASK + proposal.md + tasks.md
+  const st = cardStart(dir, f, 202);
+  assert.equal(st.tipo, 'feature');
+  assert.equal(st.specs.length, 2);
+  assert.equal(st.subatividades.length, 4);
+  const pastaChange = path.join(dir, 'changes', '202-documentacao-geral-do-projeto');
+  assert.ok(fs.existsSync(path.join(pastaChange, 'proposal.md')));
+  assert.ok(fs.existsSync(path.join(pastaChange, 'tasks.md')));
+  const taskTxt = fs.readFileSync(path.join(dir, st.task), 'utf8');
+  assert.match(taskTxt, /## SPECs vinculadas/);
+  assert.match(taskTxt, /## Subatividades/);
+
+  // Com subatividades [ ] abertas, cardPr bloqueia com SUBATIVIDADES_PENDENTES
+  assert.throws(() => cardPr(dir, f, 202), (e) => e.codigo === 'SUBATIVIDADES_PENDENTES');
+
+  // Marca todas as subatividades como [x], commita e abre PR com sucesso
+  const tasksFeito = fs.readFileSync(path.join(pastaChange, 'tasks.md'), 'utf8').replace(/- \[ \]/g, '- [x]');
+  fs.writeFileSync(path.join(pastaChange, 'tasks.md'), tasksFeito);
+  g('add', 'changes/202-documentacao-geral-do-projeto/tasks.md');
+  g('commit', '-qm', '[#202] Conclui todas as subatividades das SPECs');
+
+  cenario([
+    ok('^project item-list 3', { items: [{ id: 'ITEM_202', status: 'Em andamento', content: { number: 202, title: 'Documentação geral do projeto', repository: 'dono/app' } }] }),
+    ok('^pr list', []),
+    ok('^pr create', 'https://github.com/dono/app/pull/22'),
+    ok('^issue comment 202', ''),
+    ok('^project item-edit', {}),
+  ]);
+  const prOk = cardPr(dir, f, 202);
+  assert.equal(prOk.ok, true);
+  assert.equal(prOk.situacao, 'merge_pendente');
+});
+

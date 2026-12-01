@@ -15,8 +15,9 @@
    - Se o handoff tem secção `## Orquestração`: o cursor **não pode ultrapassar o `Limite aprovado`**.
      Cursor já além do limite → parar e reportar (nunca executar).
 4. Confirmar: "Worker [nome] ativo. Contexto: [lista]. A retomar na tarefa [N] (limite aprovado: [M])."
-5. Trabalhar seguindo processo e restrições do worker. Gotcha ou dúvida fora do lote → **parar**,
-   registar no handoff (Gotchas) e aguardar a coordenação/humano; nunca improvisar além do aprovado.
+5. Trabalhar seguindo processo e restrições do worker:
+   - **Cartão autorizado em execução (sem `Limite aprovado` restritivo):** executar **todas** as subatividades `[ ]` (e SPECs vinculadas) em sequência até concluir 100%, sem ficar perguntando ao usuário entre uma subtarefa e outra.
+   - Gotcha real, bloqueio técnico ou dúvida fora do escopo autorizado → **parar**, registrar no handoff (Gotchas) ou comentar `BLOQUEIO:` no cartão, nunca improvisar além do aprovado.
 6. **Ao fechar cada tarefa** (uma de cada vez):
    - Marcar `[x]` em `tasks.md`.
    - Gravar o commit (`git rev-parse --short HEAD`) e atualizar `memory/handoff.md`

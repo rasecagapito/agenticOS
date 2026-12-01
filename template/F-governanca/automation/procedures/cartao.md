@@ -6,14 +6,20 @@ O script devolve JSON; `ok:false` traz `erro.codigo` e `erro.como_resolver` — 
 
 ## Fluxo padrão (Modo Chat — `modo_aprovacao: "chat"`)
 
-> Novas funcionalidades entram em **`Backlog`**. Quando o usuário move para **`A Fazer`** (ou aciona `/cartao <ID>` / `/cartao tocar <IDs>`), o agente conduz todo o fluxo até abrir o PR, mover para **`Em validação`** e informar **`merge pendente`**. Com a frase literal de aprovação do usuário no chat, o próprio agente registra a aprovação, faz o merge na principal e conclui o cartão.
+> Novas funcionalidades entram em **`Backlog`**. Quando o usuário move para **`A Fazer`** (ou aciona `/cartao <ID>` / `/cartao tocar <IDs>`), o agente conduz todo o fluxo **sem ficar perguntando entre uma etapa e outra**, até abrir o PR, mover para **`Em validação`** e informar **`merge pendente`**. Com a frase literal de aprovação do usuário no chat, o próprio agente registra a aprovação, faz o merge na principal e conclui o cartão.
+>
+> **Regra de ouro (Cartão = Atividade Macro + SPECs + Subatividades):** cada cartão representa uma entrega completa (ex.: *Documentação*) contendo **SPECs vinculadas e/ou subatividades (`- [ ]`)**. O agente executa **todas as SPECs e todas as subatividades em sequência** sem interromper o usuário, e **só retorna ao final quando 100% estiver concluído** — salvo problema real bloqueante (`BLOQUEIO:`).
 
-1. **Iniciar (`/cartao <ID>`):** `node .agentic-os/bin/github-setup.mjs card-start <ID> --tipo feature|fix --desc "<desc>"` → cria branch, TASK e move para `Em andamento`.
-2. **Desenvolver:** implemente com commits pequenos (arquivo por arquivo, sem `git add .`, sem `--amend` pós-revisão, sem `--no-verify`) e rode os testes locais (+ `/paridade` se houver).
+1. **Inspecionar & Iniciar (`/cartao <ID>` — zero perguntas desnecessárias):**
+   - `node .agentic-os/bin/github-setup.mjs card-start <ID>` (sem precisar perguntar `feature`/`fix` ou slug: o script infere do cartão, lê o corpo da issue + **todas as SPECs vinculadas**, extrai todas as subatividades `- [ ]`, gera `TASK-<ID>` + `changes/<ID>-<desc>/{proposal,tasks}.md`, cria a branch e move para `Em andamento`).
+   - Opcional read-only antes de começar: `node .agentic-os/bin/github-setup.mjs card-inspect <ID>`.
+2. **Executar todas as subatividades e SPECs em sequência (`/worker`):**
+   - Execute **cada subatividade** de todas as SPECs vinculadas ao cartão do início ao fim, marcando `- [x]` em `changes/<ID>-<desc>/tasks.md` (e em `TASK-<ID>`) com commits pequenos arquivo por arquivo (`git-pr-merge.md`), rodando os testes locais (+ `/paridade` se houver).
+   - **Não pare nem pergunte entre uma subatividade/SPEC e outra.** Se travar por erro bloqueante ou falta de informação crítica → registre `BLOQUEIO: <motivo>` (`card-block`) e reporte o impedimento.
 3. **Abrir PR + Gate Local (`/cartao pr <ID>`):**
    - `node .agentic-os/bin/github-setup.mjs card-pr <ID> [--atribuicao "Co-Authored-By: ..."]`
-   - No modo `chat` (padrão com `supervisor_obrigatorio: false`), o script **não bloqueia** exigindo Supervisor Opus: ele roda o **gate objetivo local** (testes + segredos + paridade), dá push na branch, abre o PR no formato padrão (escopo entra/fora, como foi testado, pendências), comenta na issue e — se não houver `deploy_hom` — já move para `Em validação`.
-   - Informe ao usuário o link do PR, os testes rodados e **`merge pendente`** (nunca pergunte `"posso integrar?"`).
+   - No modo `chat`, `card-pr` valida **`subatividadesPendentes === 0`** (bloqueia com `SUBATIVIDADES_PENDENTES` se faltar qualquer `[ ]`), roda o **gate objetivo local** (testes + segredos + paridade), dá push na branch, abre o PR no formato padrão (escopo entra/fora, como foi testado, pendências), comenta na issue e — se não houver `deploy_hom` — já move para `Em validação`.
+   - Só agora devolva ao usuário: resumo consolidado das SPECs/subatividades entregues, link do PR, testes rodados e **`merge pendente`** (nunca pergunte `"posso integrar?"`).
 4. **Aprovação no chat e Merge (`/cartao merge <ID>`):**
    - Quando o usuário escrever sua aprovação no chat por iniciativa própria, rode:
      `node .agentic-os/bin/github-setup.mjs card-merge <ID> --frase "<frase literal do usuário>"`
@@ -23,9 +29,8 @@ O script devolve JSON; `ok:false` traz `erro.codigo` e `erro.como_resolver` — 
 
 ## `/cartao <ID>` — detalhes do início
 
-1. `node .agentic-os/bin/github-setup.mjs card-start <ID> --dry-run` → confirme cartão em "A Fazer".
-2. No fluxo interativo (`/cartao <ID>`), confirme `feature`/`fix` + slug e crie `changes/<ID>-<desc>/` (`proposal.md` com `## Cartão: #<ID>` e `## Critérios de aceite`). No fluxo autônomo (`/cartao tocar`), avance sem pausas intermediárias.
-3. `node .agentic-os/bin/github-setup.mjs card-start <ID> --tipo <tipo> --desc "<desc>"` e commite o plano na branch.
+1. `node .agentic-os/bin/github-setup.mjs card-start <ID> --dry-run` → confirme cartão em "A Fazer" e confira `specs` e `subatividades` extraídas automaticamente.
+2. **Zero perguntas intermediárias:** o script infere `feature`/`fix` e slug pelo título/labels, lê SPECs vinculadas e cria `changes/<ID>-<desc>/{proposal,tasks}.md` + `docs/tasks/TASK-<ID>-<desc>.md` já no `card-start` (se não existirem). Se não havia checklist na issue/SPEC, crie `changes/<ID>-<desc>/tasks.md` com as subatividades necessárias e execute tudo em seguida sem pausar.
 
 ## `/cartao revisar <ID>` — Supervisor Opus (sob demanda ou quando `supervisor_obrigatorio: true`)
 

@@ -5,7 +5,7 @@
 > merge e atualização do Project) — sem exigir 2ª conta no GitHub nem proteção travada em repo privado.
 > O fluxo completo de commits/PR/merge e a Matriz de Autorizações vivem em `automation/procedures/git-pr-merge.md`.
 >
-> **Fluxo do quadro:** novas funcionalidades vão para **`Backlog`**; quando você move para **`A Fazer`**, o agente assume até abrir o PR, mover para **`Em validação`** e informar **`merge pendente`**. Após sua frase literal de aprovação no chat, o próprio agente integra na `main` (`card-merge --frase "..."`), registra que você aprovou e conclui o cartão.
+> **Fluxo do quadro (Cartão = Atividade Macro + SPECs + Subatividades):** novas funcionalidades vão para **`Backlog`**; quando você move para **`A Fazer`**, o agente assume **sem perguntas intermediárias** — lê todas as SPECs vinculadas e subatividades da issue (`card-start` gera `TASK-<ID>` e `changes/<ID>-<desc>/tasks.md`), executa **100% das subatividades em sequência** (só parando se houver problema real via `BLOQUEIO:`), exige zero `[ ]` pendentes no `card-pr`, abre o PR, move para **`Em validação`** e informa **`merge pendente`**. Após sua frase literal de aprovação no chat, o próprio agente integra na `main` (`card-merge --frase "..."`), registra que você aprovou e conclui o cartão.
 
 ## O que faz (Modo Chat padrão & Modo Corporativo opt-in)
 

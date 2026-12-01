@@ -6,12 +6,13 @@ No modo padrão (`modo_aprovacao: "chat"`), **toda aprovação é feita pelo usu
 ## 0. Fluxo do Quadro (Backlog → A Fazer → Chat → Concluído)
 
 - **Novas funcionalidades entram em `Backlog`** (não comece automaticamente).
-- Quando o **usuário move o cartão para `A Fazer`** (ou executa `/cartao <ID>` / `/cartao tocar <IDs>`), fica **autorizado** o agente assumir a execução completa do cartão:
-  1. Criar branch `feature|fix/<ID>-<desc>` a partir da branch principal.
-  2. Implementar e commitar arquivo a arquivo na branch.
-  3. Rodar testes, segredos e paridade (`diff.json === 0` se houver) naquele commit.
-  4. Dar push da branch e abrir o PR (`node .agentic-os/bin/github-setup.mjs card-pr <ID>`).
-  5. Mover o cartão para `Em validação` e reportar o resumo + **`merge pendente`**.
+- Quando o **usuário move o cartão para `A Fazer`** (ou executa `/cartao <ID>` / `/cartao tocar <IDs>`), fica **autorizado** o agente assumir a execução completa do cartão, **sem ficar perguntando entre etapas, subatividades ou SPECs**:
+  1. Ler a issue e **todas as SPECs vinculadas** (`card-start` já extrai `specs` e `subatividades` e cria `TASK-<ID>` + `changes/<ID>-<desc>/tasks.md`).
+  2. Criar branch `feature|fix/<ID>-<desc>` a partir da branch principal.
+  3. Executar **todas as subatividades de todas as SPECs** do cartão em sequência, marcando `[x]` com commits arquivo a arquivo na branch (só parar antes se encontrar problema/impedimento real → `BLOQUEIO:`).
+  4. Rodar testes, segredos e paridade (`diff.json === 0` se houver) naquele commit.
+  5. Dar push da branch e abrir o PR (`node .agentic-os/bin/github-setup.mjs card-pr <ID>`, que exige `subatividadesPendentes === 0`).
+  6. Mover o cartão para `Em validação` e reportar uma única vez o resumo consolidado + **`merge pendente`**.
 - Dali em diante, **só após a frase literal de aprovação do usuário no chat**, o próprio agente executa o merge registrando a aprovação (`node .agentic-os/bin/github-setup.mjs card-merge <ID> --frase "<frase literal>"`), apaga a branch remota, atualiza a `main` local e (quando não houver `deploy_prd` separado) move para `Concluído` e fecha a issue.
 
 ---
