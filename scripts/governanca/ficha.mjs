@@ -7,9 +7,18 @@ import { ErroGov } from './erros.mjs';
 export const ARQ_FICHA = '.agentic-os/governanca.json';
 const SEGREDO = /token|secret|senha|password|api_?key|credencial/i;
 
+export const ehModoChat = (f) => {
+  if (f?.modo_aprovacao === 'chat') return true;
+  if (f?.modo_aprovacao === 'github_review') return false;
+  return f?.aprovacao_pelo_chat === true;
+};
+
 export function fichaPadrao(parcial = {}) {
   const modo = parcial?.modo_colunas === 'scrum' ? 'scrum' : 'completo';
   const colunas = parcial?.colunas || colunasParaModo(modo);
+  const modoAprovacao = parcial?.modo_aprovacao === 'github_review' ? 'github_review' : 'chat';
+  const aprovacaoChat =
+    parcial?.aprovacao_pelo_chat !== undefined ? parcial.aprovacao_pelo_chat : modoAprovacao === 'chat';
   return {
     versao: 1,
     repo: '',
@@ -41,7 +50,9 @@ export function fichaPadrao(parcial = {}) {
       campos: { funcionalidade: 'Funcionalidade', camada: 'Camada', tamanho: 'Tamanho', iteracao: 'Iteração' },
     },
     identidade_agente: { modo: 'nenhuma', token_env: 'AGENTIC_OS_GH_TOKEN', app_id: null, chave_privada_env: 'AGENTIC_OS_APP_KEY_PATH' },
-    aprovacao_pelo_chat: false,
+    modo_aprovacao: modoAprovacao,
+    aprovacao_pelo_chat: aprovacaoChat,
+    supervisor_obrigatorio: false,
     ...parcial,
   };
 }
@@ -79,7 +90,11 @@ export function validarFicha(f) {
         erros.push(`identidade_agente.${k} deve ser um NOME_DE_VARIAVEL (o valor fica no ambiente, nunca na ficha)`);
     if (ia.modo === 'app' && !(Number.isInteger(ia.app_id) && ia.app_id > 0)) erros.push('identidade_agente.app_id é obrigatório no modo app');
   }
+  if (f?.modo_aprovacao !== undefined && !['chat', 'github_review'].includes(f.modo_aprovacao))
+    erros.push('modo_aprovacao deve ser chat ou github_review');
   if (f?.aprovacao_pelo_chat !== undefined && typeof f.aprovacao_pelo_chat !== 'boolean') erros.push('aprovacao_pelo_chat deve ser true ou false');
+  if (f?.supervisor_obrigatorio !== undefined && typeof f.supervisor_obrigatorio !== 'boolean')
+    erros.push('supervisor_obrigatorio deve ser true ou false');
   const s = chavesSecretas(f);
   if (s.length) erros.push(`a ficha não pode guardar segredo: ${s.join(', ')}`);
   return erros;

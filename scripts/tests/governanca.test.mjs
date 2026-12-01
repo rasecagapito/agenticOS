@@ -135,6 +135,7 @@ test('git: trava — push na branch principal é proibido', async () => {
 const { fichaPadrao } = await imp('ficha.mjs');
 function fichaTesteSync(extra = {}) {
   return fichaPadrao({
+    modo_aprovacao: 'github_review',
     repo: 'dono/app',
     project: { owner: 'dono', number: 3, url: 'https://github.com/users/dono/projects/3', id: 'PVT_1', campo_status_id: 'FLD_S' },
     colunas_ids: { a_fazer: 'o2', em_andamento: 'o3' },

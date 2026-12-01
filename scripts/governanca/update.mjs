@@ -45,5 +45,26 @@ if (!fs.existsSync(ficha)) {
   console.error('Ficha .agentic-os/governanca.json não encontrada neste projeto.');
   process.exit(1);
 }
+const args = process.argv.slice(2);
+if (args.includes('--modo-chat')) {
+  const atual = JSON.parse(fs.readFileSync(ficha, 'utf8'));
+  const atualizada = {
+    ...atual,
+    modo_aprovacao: 'chat',
+    aprovacao_pelo_chat: true,
+    supervisor_obrigatorio: false,
+  };
+  fs.writeFileSync(ficha, JSON.stringify(atualizada, null, 2) + '\n');
+  console.log('Ficha atualizada para modo_aprovacao: "chat" (aprovação no chat, sem trava de 2ª conta no GitHub).');
+}
 const r = spawnSync(process.execPath, [installer, PROJECT_DIR, '--ficha-json', ficha], { stdio: 'inherit' });
-process.exit(r.status ?? 1);
+if (r.status !== 0) process.exit(r.status ?? 1);
+if (args.includes('--modo-chat') && args.includes('--aplicar')) {
+  const setup = path.join(PROJECT_DIR, '.agentic-os', 'bin', 'github-setup.mjs');
+  const a = spawnSync(process.execPath, [setup, 'apply'], { cwd: PROJECT_DIR, stdio: 'inherit' });
+  process.exit(a.status ?? 1);
+}
+if (args.includes('--modo-chat')) {
+  console.log('Próximo passo para destravar a proteção no GitHub: node .agentic-os/bin/github-setup.mjs apply');
+}
+process.exit(0);

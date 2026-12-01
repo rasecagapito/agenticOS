@@ -38,10 +38,15 @@ const fichaBase = (extra = {}) => ({
 });
 
 test('ficha: identidade no padrão; validação; nomes _env não contam como segredo; ficha antiga vale', async () => {
-  const { fichaPadrao, validarFicha } = await imp('ficha.mjs');
+  const { ehModoChat, fichaPadrao, validarFicha } = await imp('ficha.mjs');
   const f = fichaPadrao({ repo: 'dono/app', project: { owner: 'dono', number: 1 }, analistas: ['ana'] });
   assert.deepEqual(f.identidade_agente, { modo: 'nenhuma', token_env: 'AGENTIC_OS_GH_TOKEN', app_id: null, chave_privada_env: 'AGENTIC_OS_APP_KEY_PATH' });
-  assert.equal(f.aprovacao_pelo_chat, false);
+  assert.equal(f.modo_aprovacao, 'chat');
+  assert.equal(f.aprovacao_pelo_chat, true);
+  assert.equal(f.supervisor_obrigatorio, false);
+  assert.equal(ehModoChat(f), true);
+  assert.equal(ehModoChat({ modo_aprovacao: 'github_review', aprovacao_pelo_chat: true }), false);
+  assert.equal(ehModoChat({ aprovacao_pelo_chat: false }), false);
   assert.deepEqual(validarFicha(f), []);
   const com = (ia, extra = {}) => validarFicha({ ...f, identidade_agente: { ...f.identidade_agente, ...ia }, ...extra });
   assert.match(com({ modo: 'x' }).join(), /identidade_agente\.modo/);
@@ -56,7 +61,7 @@ test('ficha: identidade no padrão; validação; nomes _env não contam como seg
   delete antiga.aprovacao_pelo_chat;
   assert.deepEqual(validarFicha(antiga), []);
   const { ERROS } = await imp('erros.mjs');
-  for (const c of ['IDENTIDADE_IGUAL_ANALISTA', 'TOKEN_AUSENTE', 'APP_CHAVE_INVALIDA', 'APP_NAO_INSTALADO', 'CHAT_DESLIGADO', 'JA_HA_REVIEW', 'GH_LOCAL_E_ANALISTA', 'REMOTO_SSH'])
+  for (const c of ['IDENTIDADE_IGUAL_ANALISTA', 'TOKEN_AUSENTE', 'APP_CHAVE_INVALIDA', 'APP_NAO_INSTALADO', 'CHAT_DESLIGADO', 'JA_HA_REVIEW', 'GH_LOCAL_E_ANALISTA', 'REMOTO_SSH', 'GATE_FALHOU'])
     assert.ok(ERROS[c], c);
   assert.match(ERROS.ANALISTA_IGUAL_AGENTE, /identidade_agente/);
 });

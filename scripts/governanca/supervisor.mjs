@@ -172,6 +172,35 @@ export function checagensBase(cwd, ficha, id, { limiteMs, proposal } = {}) {
   return { commit, base, intervalo: `${base}..${commit}`, branch, liberados, resultados };
 }
 
+// Gate objetivo local (sem chamar Opus): usado no modo chat padrão antes de abrir PR ou integrar merge.
+export function rodarGateLocal(cwd, ficha, id, { limiteMs } = {}) {
+  const proposal = id ? acharProposal(cwd, id) : null;
+  const commit = git(cwd, ['rev-parse', 'HEAD']).out;
+  const { base } = baseComum(cwd, ficha.branch_principal);
+  const b1 = ficha.comando_testes
+    ? rodarTestes(cwd, ficha.comando_testes, { limiteMs })
+    : { status: 'ignorado', prova: 'comando_testes não configurado na ficha' };
+  const diff = git(cwd, ['diff', '--unified=0', '--no-color', `${base}..HEAD`]).out;
+  const { achados, liberados } = varrerSegredos(diff, lerPermitidos(cwd));
+  const b2 = achados.length
+    ? nao(achados.map((a) => `${a.arquivo}:${a.linha} — ${a.tipo}: ${a.trecho}`).join('\n'))
+    : at(`0 achados no diff ${base.slice(0, 7)}..${commit.slice(0, 7)}${liberados.length ? `; ${liberados.length} liberado(s)` : ''}`);
+  const b5 = checarParidade(cwd, ficha, proposal, { limiteMs });
+  const falhas = [];
+  if (b1.status === 'nao_atendido') falhas.push({ id: 'B1', texto: 'Testes do projeto', prova: b1.prova });
+  if (b2.status === 'nao_atendido') falhas.push({ id: 'B2', texto: 'Segredos no diff', prova: b2.prova });
+  if (b5 && b5.status === 'nao_atendido') falhas.push({ id: 'B5', texto: 'Paridade (diff.json)', prova: b5.prova });
+  return { ok: falhas.length === 0, sha: commit, b1, b2, b5, falhas };
+}
+
+export function revisaoOpcionalValida(cwd, id) {
+  try {
+    return exigirRevisao(cwd, id);
+  } catch {
+    return null;
+  }
+}
+
 const STATUS = ['atendido', 'nao_atendido'];
 const agora = () => new Date().toISOString();
 const arqEstado = (cwd, id) => path.join(cwd, DIR_ESTADO, `${id}.json`);

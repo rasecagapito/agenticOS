@@ -5,7 +5,7 @@
 //   node github-setup.mjs detect [--owner X] [--project N] [--analista login]...
 //   node github-setup.mjs apply [--ficha arq] [--dry-run]
 //   node github-setup.mjs card-start <ID> [--tipo feature|fix] [--desc texto] [--dry-run]
-//   node github-setup.mjs card-pr <ID> [--dry-run]
+//   node github-setup.mjs card-pr <ID> [--atribuicao "texto"] [--dry-run]
 //   node github-setup.mjs card-block <ID> --motivo "texto"
 //   node github-setup.mjs card-queue <ID1,ID2,...> [--ids 1,2,3]
 //   node github-setup.mjs review-check <ID>
@@ -13,7 +13,7 @@
 //   node github-setup.mjs review-decide <ID> (--seguir | --nova-rodada) --motivo "texto"   ← só com o "sim" do usuário
 //   node github-setup.mjs card-hom <ID> [--furar-fila --motivo "..."] [--migracao-autorizada] [--confirmo-comando] [--publicado-manual] [--dry-run]
 //   node github-setup.mjs card-sign <ID> [--pelo-chat --resultado aprovado|reprovado --frase "texto literal do usuário"]   ← chat só se a ficha permitir
-//   node github-setup.mjs card-merge <ID> [--confirmo-merge-chat]   ← confirmação só com o "sim" do usuário (assinatura pelo chat)
+//   node github-setup.mjs card-merge <ID> [--frase "frase literal do usuário"] [--aprovado-por login] [--commit sha] [--confirmo-merge-chat]
 //   node github-setup.mjs card-prd <ID> [--confirmo-prd] [--migracao-autorizada] [--publicado-manual] [--dry-run]
 //   node github-setup.mjs release-check [--major | --minor | --patch | --versao X.Y.Z]
 //   node github-setup.mjs release-publish [--major | --minor | --patch | --versao X.Y.Z] [--confirmo-release] [--dry-run]
@@ -39,7 +39,7 @@ import { sprintApply, sprintInspect, sprintPlan } from './governanca/sprint.mjs'
 import { reviewCheck, reviewDecide, reviewRecord } from './governanca/supervisor.mjs';
 import { releaseCheck, releasePublish } from './governanca/versao.mjs';
 
-const FLAGS = ['dry-run', 'owner', 'project', 'analista', 'ficha', 'tipo', 'desc', 'parecer', 'motivo', 'resultado', 'frase', 'versao', 'plano', 'ids'];
+const FLAGS = ['dry-run', 'owner', 'project', 'analista', 'ficha', 'tipo', 'desc', 'parecer', 'motivo', 'resultado', 'frase', 'aprovado-por', 'commit', 'atribuicao', 'versao', 'plano', 'ids'];
 const BOOLEANAS = {
   '--dry-run': 'dryRun',
   '--seguir': 'seguir',
@@ -123,7 +123,7 @@ function rodar(argv, cwd) {
     case 'card-start':
       return cardStart(cwd, comoAgente(), o._[0], { tipo: o.tipo, desc: o.desc, dryRun: o.dryRun });
     case 'card-pr':
-      return cardPr(cwd, comoAgente(), o._[0], { dryRun: o.dryRun });
+      return cardPr(cwd, comoAgente(), o._[0], { dryRun: o.dryRun, atribuicao: o.atribuicao });
     case 'card-block':
       return cardBlock(comoAgente(), o._[0], { motivo: o.motivo });
     case 'card-queue': {
@@ -144,7 +144,12 @@ function rodar(argv, cwd) {
     case 'card-sign':
       return cardSign(cwd, comoAgente({ separar: true }), o._[0], { peloChat: o.peloChat, resultado: o.resultado, frase: o.frase });
     case 'card-merge':
-      return cardMerge(cwd, comoAgente({ separar: true }), o._[0], { confirmoMergeChat: o.confirmoMergeChat });
+      return cardMerge(cwd, comoAgente({ separar: true }), o._[0], {
+        confirmoMergeChat: o.confirmoMergeChat,
+        frase: o.frase,
+        aprovadoPor: o['aprovado-por'],
+        commit: o.commit,
+      });
     case 'card-prd':
       return cardPrd(cwd, lerFicha(cwd, arq), o._[0], {
         dryRun: o.dryRun,

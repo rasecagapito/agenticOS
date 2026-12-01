@@ -1,7 +1,7 @@
 # Agentic OS — Guia de Uso Completo
 
-> Documentação de uso do plugin **agentic-os** (v2.0.0): instalação, conceitos, todos os
-> comandos com exemplos, roteador de modelos, painel, governança GitHub (PRD, Sprints, Paridade, Versões) e orquestração de agentes.
+> Documentação de uso do plugin **agentic-os** (v2.1.0): instalação, conceitos, todos os
+> comandos com exemplos, roteador de modelos, painel, governança GitHub (aprovação pelo chat, PRD, Sprints, Paridade, Versões) e orquestração de agentes.
 >
 > Documentos relacionados: [CHANGE-WORKFLOW](CHANGE-WORKFLOW.md) · [MULTI-PROVIDER](MULTI-PROVIDER.md) ·
 > [CONFORMANCE-SPEC](CONFORMANCE-SPEC.md) · [CONFORMANCE-LOOP](CONFORMANCE-LOOP.md) ·
@@ -154,6 +154,7 @@ execução → re-auditoria até `PASS`, máx. 3 ciclos):
 | `/handoff` | "lê/atualiza o handoff" | `automation/procedures/handoff.md` |
 | `/structure` | "monta/audita a estrutura" | `automation/procedures/structure.md` |
 | `/cartao` | "fluxo completo do cartão" | `automation/procedures/cartao.md` |
+| *Git / PR / Merge* | regra padrão de commits/PR/merge | `automation/procedures/git-pr-merge.md` |
 | `/versao` | "verifica/publica versão" | `automation/procedures/versao.md` |
 | `/sprint` | "planeja/atualiza sprint" | `automation/procedures/sprint.md` |
 | `/paridade` | "roda paridade do alvo" | `automation/procedures/paridade.md` |

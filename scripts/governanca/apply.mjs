@@ -2,8 +2,9 @@
 import { colunasFaltantes, mapearIds, opcoesMescladas } from './colunas.mjs';
 import { detect, statusDoProject } from './detect.mjs';
 import { ERROS, ErroGov } from './erros.mjs';
+import { ehModoChat } from './ficha.mjs';
 import { gh } from './gh.mjs';
-import { diffProtecao, mesclarProtecao } from './protecao.mjs';
+import { diffProtecao, diffProtecaoChat, mesclarProtecao, protecaoModoChat } from './protecao.mjs';
 
 const MUTACAO_COLUNAS =
   'mutation($input:UpdateProjectV2FieldInput!){updateProjectV2Field(input:$input){projectV2Field{... on ProjectV2SingleSelectField{options{id name}}}}}';
@@ -64,29 +65,52 @@ export function planejar(estado, ficha) {
         variables: { input: { fieldId: st.campo_status_id, singleSelectOptions: opcoesMescladas(st.opcoes, faltam) } },
       }),
     });
+  const modoChat = ehModoChat(ficha);
   const ambs = new Map(estado.ambientes.map((e) => [e.nome, e]));
   const { hom, prd } = ficha.ambientes;
-  if (!ambs.has(hom))
-    acoes.push({ tipo: 'ambiente', descricao: `Criar ambiente ${hom}`, gh: ['api', '-X', 'PUT', `repos/${repo}/environments/${hom}`] });
-  const prdAtual = ambs.get(prd);
-  const atuais = prdAtual?.revisores || [];
-  const revisores = uniaoRevisores(atuais, estado.analistas.map((a) => ({ type: 'User', id: a.id })));
-  if (!prdAtual || revisores.length > atuais.length || !prdAtual.prevent_self_review)
-    acoes.push({
-      tipo: 'ambiente',
-      descricao: `Ambiente ${prd} com aprovação obrigatória de: ${ficha.analistas.join(', ')}`,
-      gh: ['api', '-X', 'PUT', `repos/${repo}/environments/${prd}`, '--input', '-'],
-      input: JSON.stringify({
-        reviewers: revisores,
-        prevent_self_review: true,
-        ...(prdAtual?.wait_timer ? { wait_timer: prdAtual.wait_timer } : {}),
-        ...(prdAtual?.branch_policy ? { deployment_branch_policy: prdAtual.branch_policy } : {}),
-      }),
-    });
+  if (!modoChat || ficha.deploy_hom) {
+    if (!ambs.has(hom))
+      acoes.push({ tipo: 'ambiente', descricao: `Criar ambiente ${hom}`, gh: ['api', '-X', 'PUT', `repos/${repo}/environments/${hom}`] });
+  }
+  if (!modoChat) {
+    const prdAtual = ambs.get(prd);
+    const atuais = prdAtual?.revisores || [];
+    const revisores = uniaoRevisores(atuais, estado.analistas.map((a) => ({ type: 'User', id: a.id })));
+    if (!prdAtual || revisores.length > atuais.length || !prdAtual.prevent_self_review)
+      acoes.push({
+        tipo: 'ambiente',
+        descricao: `Ambiente ${prd} com aprovação obrigatória de: ${ficha.analistas.join(', ')}`,
+        gh: ['api', '-X', 'PUT', `repos/${repo}/environments/${prd}`, '--input', '-'],
+        input: JSON.stringify({
+          reviewers: revisores,
+          prevent_self_review: true,
+          ...(prdAtual?.wait_timer ? { wait_timer: prdAtual.wait_timer } : {}),
+          ...(prdAtual?.branch_policy ? { deployment_branch_policy: prdAtual.branch_policy } : {}),
+        }),
+      });
+  } else if (ficha.deploy_prd && !ambs.has(prd)) {
+    acoes.push({ tipo: 'ambiente', descricao: `Criar ambiente ${prd} (modo chat)`, gh: ['api', '-X', 'PUT', `repos/${repo}/environments/${prd}`] });
+  }
   const branch = ficha.branch_principal;
   if (estado.protecao.estado === 'indisponivel_no_plano') {
-    if (!ficha.aceitar_protecao_parcial) throw new ErroGov('PLANO_SEM_PROTECAO');
-    acoes.push({ tipo: 'protecao', descricao: `Proteção de ${branch} indisponível no plano (aceito: parcial)`, gh: null });
+    if (!modoChat && !ficha.aceitar_protecao_parcial) throw new ErroGov('PLANO_SEM_PROTECAO');
+    acoes.push({
+      tipo: 'protecao',
+      descricao: modoChat ? `Modo chat ativo; proteção da ${branch} no plano gratuito segue regras do agente` : `Proteção de ${branch} indisponível no plano (aceito: parcial)`,
+      gh: null,
+    });
+  } else if (modoChat) {
+    const atual = estado.protecao.estado === 'ativa' ? estado.protecao.regras : null;
+    const corpo = protecaoModoChat(atual);
+    const mudancas = diffProtecaoChat(atual, corpo);
+    if (mudancas.length)
+      acoes.push({
+        tipo: 'protecao',
+        descricao: `Proteger ${branch} (modo chat sem trava de 2ª conta): ${mudancas.join('; ')}`,
+        mudancas,
+        gh: ['api', '-X', 'PUT', `repos/${repo}/branches/${branch}/protection`, '--input', '-'],
+        input: JSON.stringify(corpo),
+      });
   } else {
     const atual = estado.protecao.estado === 'ativa' ? estado.protecao.regras : null;
     const corpo = mesclarProtecao(atual);

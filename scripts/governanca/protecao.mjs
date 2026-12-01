@@ -62,3 +62,47 @@ export function diffProtecao(atual, novo) {
   add('Apagar branch permitido', flag(a.allow_deletions, !atual), novo.allow_deletions);
   return linhas;
 }
+
+// Modo chat: mantém force-push e exclusão bloqueados, mas remove travas de review de 2ª conta e enforce_admins
+// para permitir que o próprio agente abra PR e execute o merge após aprovação do usuário no chat.
+export function protecaoModoChat(atual) {
+  const a = atual || {};
+  const sc = a.required_status_checks;
+  return {
+    required_status_checks: sc
+      ? sc.checks?.length
+        ? { strict: !!sc.strict, checks: sc.checks.map((c) => ({ ...c, app_id: c.app_id ?? -1 })) }
+        : { strict: !!sc.strict, contexts: sc.contexts || [] }
+      : null,
+    enforce_admins: false,
+    required_pull_request_reviews: null,
+    restrictions: a.restrictions
+      ? {
+          users: (a.restrictions.users || []).map((u) => u.login),
+          teams: (a.restrictions.teams || []).map((t) => t.slug),
+          apps: (a.restrictions.apps || []).map((x) => x.slug),
+        }
+      : null,
+    required_linear_history: !!a.required_linear_history?.enabled,
+    allow_force_pushes: false,
+    allow_deletions: false,
+    required_conversation_resolution: !!a.required_conversation_resolution?.enabled,
+    lock_branch: !!a.lock_branch?.enabled,
+    block_creations: !!a.block_creations?.enabled,
+    allow_fork_syncing: !!a.allow_fork_syncing?.enabled,
+  };
+}
+
+export function diffProtecaoChat(atual, novo) {
+  const a = atual || {};
+  const flag = (o, semRegra) => (o ? !!o.enabled : semRegra);
+  const linhas = [];
+  const add = (nome, antes, depois) => {
+    if (antes !== depois) linhas.push(`${nome}: ${antes} → ${depois}`);
+  };
+  add('Review externa obrigatória no GitHub', !!a.required_pull_request_reviews, false);
+  add('Trava para admins', flag(a.enforce_admins, false), novo.enforce_admins);
+  add('Force-push permitido', flag(a.allow_force_pushes, !atual), novo.allow_force_pushes);
+  add('Apagar branch permitido', flag(a.allow_deletions, !atual), novo.allow_deletions);
+  return linhas;
+}

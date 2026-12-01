@@ -1,19 +1,21 @@
 # Governança GitHub (camada F)
 
-> Analogia: uma esteira de fábrica com portas trancadas. Cada pedido (cartão) anda numa esteira própria
-> (branch). Para entrar no estoque oficial (`main`), a porta só abre com o crachá do analista
-> (aprovação no GitHub) — e se alguém mexer na peça depois do crachá, a porta tranca de novo.
+> **Modo padrão v2.1 (`modo_aprovacao: "chat"`):** toda aprovação é dada pelo usuário no chat, e o
+> **próprio agente executa tudo** (branch, commits limpos, gate local, PR, registro da aprovação do usuário,
+> merge e atualização do Project) — sem exigir 2ª conta no GitHub nem proteção travada em repo privado.
+> O fluxo completo de commits/PR/merge e a Matriz de Autorizações vivem em `automation/procedures/git-pr-merge.md`.
+>
+> **Fluxo do quadro:** novas funcionalidades vão para **`Backlog`**; quando você move para **`A Fazer`**, o agente assume até abrir o PR, mover para **`Em validação`** e informar **`merge pendente`**. Após sua frase literal de aprovação no chat, o próprio agente integra na `main` (`card-merge --frase "..."`), registra que você aprovou e conclui o cartão.
 
-## O que faz (Partes 0 a 4a)
+## O que faz (Modo Chat padrão & Modo Corporativo opt-in)
 
-1. **Wizard** (`/agentic-os`): pergunta tudo em etapas e configura o projeto.
-2. **Ficha** `.agentic-os/governanca.json`: repo, Project, colunas, analista(s), ambientes. Sem segredo.
+1. **Wizard** (`/agentic-os`): pergunta o modo de aprovação (`chat` recomendado vs `github_review` corporativo) e configura o projeto.
+2. **Ficha** `.agentic-os/governanca.json`: `modo_aprovacao`, `supervisor_obrigatorio` (padrão `false`), repo, Project, colunas, analista(s), ambientes opcionais (`deploy_hom`/`deploy_prd`). Sem segredo.
 3. **`/cartao <ID>`**: cartão (issue no Project, coluna "A Fazer") → plano aprovado →
    branch `feature/{ID}-{desc}` (ou `fix/`) → `docs/tasks/TASK-{ID}-{desc}.md` → cartão em "Em andamento".
-4. **`/cartao pr <ID>`**: push da branch, PR para a `main` citando `#ID`, comentário no cartão.
-5. **`main` protegida**: PR obrigatório, 1 aprovação do analista (CODEOWNERS), aprovação descartada em
-   commit novo, aprovação do último push, vale para admins, sem force-push nem exclusão.
-6. **Environments** `hom` e `prd` (o `prd` exige aprovação do analista).
+4. **`/cartao pr <ID>`**: no modo `chat`, roda gate local objetivo (testes + segredos + paridade), faz push da branch, abre PR no padrão do prompt (escopo, testes, pendências), move para `Em validação` (se `!deploy_hom`) e informa **`merge pendente`**.
+5. **`/cartao merge <ID> --frase "..."`:** quando o usuário aprova no chat por iniciativa própria, confere os 3 pontos (frase literal + commit atual + gate verde), registra a aprovação no corpo do PR + squash + issue, integra na principal, apaga branch do cartão e (se `!deploy_prd`) move para `Concluído` e fecha a issue.
+6. **`main` protegida sem deadlock:** no modo `chat`, `apply` protege contra force-push/exclusão mas **não** exige review de 2ª conta; no modo corporativo (`github_review`), mantém PR obrigatório + CODEOWNERS + Environments `hom`/`prd`.
 
 7. **`/cartao revisar <ID>`**: Supervisor (nota 0–10) — veja a seção abaixo.
 

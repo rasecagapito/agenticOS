@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { ErroGov } from './erros.mjs';
+import { ehModoChat } from './ficha.mjs';
 import { gh, ghJson, usarTokenAgente } from './gh.mjs';
 import { githubAppRequest } from './http-sync.mjs';
 
@@ -43,7 +44,7 @@ export const modoAtivo = () => atual?.modo || 'nenhuma';
 export function exigirSeparacao(ficha) {
   const login = loginAgente();
   const igual = (ficha.analistas || []).some((a) => String(a).toLowerCase() === String(login || '').toLowerCase());
-  if (igual && ficha.aprovacao_pelo_chat !== true)
+  if (igual && !ehModoChat(ficha))
     throw new ErroGov('IDENTIDADE_IGUAL_ANALISTA', `O agente age como "${login}", que está em analistas.`);
   return { login, igual };
 }

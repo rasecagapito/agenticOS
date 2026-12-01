@@ -1,3 +1,11 @@
+# Agentic OS v2.1.0 (painel 1.3.0)
+
+- **Governança Chat-First destravada (`modo_aprovacao: "chat"` como padrão):** elimina o deadlock onde o próprio dono do repo não conseguia aprovar PRs nem fazer merge via agente no GitHub. Toda aprovação passa a ser feita pelo chat, e o agente executa todo o ciclo registrando a aprovação literal do usuário (`Aprovado por <login> via chat em <data/hora> — "<frase>"`) no corpo do PR, no squash commit e na issue.
+- **Fluxo limpo (`Backlog` → `A Fazer` → `merge pendente` → Chat → `Concluído`):** novas funcionalidades entram em `Backlog`; ao mover para `A Fazer`, o agente conduz branch, commits limpos, gate objetivo local (`rodarGateLocal`: testes + segredos + paridade), PR no padrão estruturado e move para `Em validação` reportando **`merge pendente`**. Com a frase literal de aprovação do usuário no chat, `card-merge --frase "..."` confere os 3 pontos (frase literal, commit atual e gate verde), faz squash na `main`, apaga a branch e — quando não há `deploy_prd` separado — move para `Concluído` e fecha a issue.
+- **Etapas pesadas 100% opt-in:** Supervisor Opus (`supervisor_obrigatorio: false`), fila HOM (`deploy_hom`), PRD separado (`deploy_prd`) e review formal de 2ª conta (`modo_aprovacao: "github_review"`) só travam quando configurados na ficha.
+- **Novo procedimento canônico `automation/procedures/git-pr-merge.md`:** incorpora regras de commits focados (sem `git add .`, sem `--amend` pós-revisão, sem `--no-verify`, `Co-Authored-By` real), template de PR, checagem dos 3 pontos no merge, `"merge pendente"` e Matriz de Autorizações completa.
+- **Destravamento imediato em projetos existentes:** `/governanca-update --modo-chat --aplicar` migra a ficha para modo chat e atualiza a proteção da branch principal (`protecaoModoChat`) removendo exigência de review de 2ª conta e `enforce_admins`, preservando bloqueio de force-push/exclusão.
+
 # Agentic OS v2.0.0 (painel 1.3.0)
 
 - **Governança PRD (Parte 4b — `/cartao prd <ID>`):** fecha o ciclo pós-merge na `main`: exige `--confirmo-prd` (e `--migracao-autorizada` se houver `migracao_prd`), cria GitHub Deployment `prd`, grava log local fora do git em `.agentic-os/prd/<ID>.log`, move o cartão para `Concluído` e fecha a issue explicitamente (removido `Closes #ID` do squash de `card-merge`, substituído por `Ref #ID`).

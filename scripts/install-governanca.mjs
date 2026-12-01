@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(REPO, 'template', 'F-governanca');
-const { ARQ_FICHA, validarFicha } = await import(pathToFileURL(path.join(REPO, 'scripts', 'governanca', 'ficha.mjs')).href);
+const { ARQ_FICHA, ehModoChat, validarFicha } = await import(pathToFileURL(path.join(REPO, 'scripts', 'governanca', 'ficha.mjs')).href);
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -69,7 +69,7 @@ export function instalar(dest, ficha, { dryRun = false } = {}) {
   const versao = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
   escrever('.agentic-os/bin/VERSION', `${versao}\n`);
 
-  for (const proc of ['cartao.md', 'versao.md', 'sprint.md', 'paridade.md']) {
+  for (const proc of ['cartao.md', 'git-pr-merge.md', 'versao.md', 'sprint.md', 'paridade.md']) {
     escrever(`automation/procedures/${proc}`, lerSrc(`automation/procedures/${proc}`));
   }
   for (const cmd of ['cartao.md', 'versao.md', 'sprint.md', 'paridade.md', 'governanca-update.md']) {
@@ -80,8 +80,10 @@ export function instalar(dest, ficha, { dryRun = false } = {}) {
 
   escrever('automation/guardrails.md', upsertBloco(ler('automation/guardrails.md'), 'governanca', lerSrc('guardrails-bloco.md')));
   const hash = (s) => `# ${s}`;
-  const donos = ficha.analistas.map((l) => `@${l}`).join(' ');
-  escrever('.github/CODEOWNERS', upsertBloco(ler('.github/CODEOWNERS'), 'governanca', `* ${donos}`, hash));
+  if (!ehModoChat(ficha)) {
+    const donos = ficha.analistas.map((l) => `@${l}`).join(' ');
+    escrever('.github/CODEOWNERS', upsertBloco(ler('.github/CODEOWNERS'), 'governanca', `* ${donos}`, hash));
+  }
   escrever('.gitignore', upsertBloco(ler('.gitignore'), 'governanca', '.agentic-os/wizard-estado.json\n.agentic-os/supervisor/\n.agentic-os/hom/\n.agentic-os/prd/', hash));
   return { ok: true, dry_run: dryRun, plano };
 }

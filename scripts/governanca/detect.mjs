@@ -1,6 +1,7 @@
 // Leitura do estado. Nunca escreve nada (nem local, nem no GitHub).
 import { classificar, gh, ghJson } from './gh.mjs';
 import { ErroGov } from './erros.mjs';
+import { ehModoChat } from './ficha.mjs';
 import { ehRepo, git, remotoOrigin } from './git.mjs';
 import { ativarIdentidade, desativarIdentidade, identidadeDe } from './identidade.mjs';
 
@@ -98,6 +99,6 @@ export function detect(cwd, { owner, project, analistas = [], parcial = null } =
   if (project) r.status_project = statusDoProject(r.owner, project);
   r.identidade = lerIdentidade(parcial, r);
   const agente = r.identidade.login_agente || r.login;
-  r.analistas = analistas.map((l) => checarAnalista(r.repo, l, agente, { permitirIgual: parcial?.aprovacao_pelo_chat === true }));
+  r.analistas = analistas.map((l) => checarAnalista(r.repo, l, agente, { permitirIgual: ehModoChat(parcial) }));
   return r;
 }

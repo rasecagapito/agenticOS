@@ -1,14 +1,15 @@
-// Merge (Parte 4a): integra o PR do cartão na branch principal só com assinatura válida do commit atual.
-// Reconfere as reviews no GitHub (não confia no corpo do PR); squash com --match-head-commit; nunca push na principal.
+// Merge (Parte 4a): integra o PR do cartão na branch principal conferindo aprovação (chat ou review), commit atual e gates.
+// Squash com --match-head-commit; apaga branch do cartão; no modo chat sem PRD separado já conclui o cartão no Project e fecha a issue.
 import { decidir, lerReviews, textoAssinatura, tipoDaReview, TIPO_CHAT, TIPO_REVIEW_RISCO } from './assinatura.mjs';
-import { acharCartao } from './cartao.mjs';
+import { acharCartao, ghComCorpo, moverCartao, prAberto, registrarSecao } from './cartao.mjs';
 import { norm } from './colunas.mjs';
 import { ErroGov } from './erros.mjs';
+import { ehModoChat } from './ficha.mjs';
 import { gh, ghJson, ghMerge } from './gh.mjs';
-import { arvoreLimpa, git } from './git.mjs';
+import { arvoreLimpa, branchAtual, git } from './git.mjs';
 import { gravarEstadoHom, lerEstadoHom } from './hom.mjs';
 import { loginAgente, modoAtivo } from './identidade.mjs';
-import { validarId } from './supervisor.mjs';
+import { rodarGateLocal, validarId } from './supervisor.mjs';
 
 export const CAMPOS_PR = 'number,url,title,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,body';
 export const AVISO_TIPO = {
@@ -91,9 +92,19 @@ function concluir(cwd, ficha, n, e, pend, situacao) {
     salvar();
   }
   feito('branch', () => gh(['api', '-X', 'DELETE', `repos/${ficha.repo}/git/refs/heads/${pend.branch}`], { permitirFalha: true }));
-  feito('comentario', () =>
-    gh(['issue', 'comment', String(n), '--repo', ficha.repo, '--body',
-      `Integrado na ${ficha.branch_principal} em ${pend.em} (squash ${String(pend.sha).slice(0, 7)}), assinatura: ${pend.tipo}.`]));
+  feito('comentario', () => {
+    const aprov = pend.frase ? `Aprovado por ${pend.aprovadoPor} via chat ("${pend.frase}") e integrado` : 'Integrado';
+    const msg = `${aprov} na ${ficha.branch_principal} em ${pend.em} (squash ${String(pend.sha).slice(0, 7)}), assinatura: ${pend.tipo}.`;
+    gh(['issue', 'comment', String(n), '--repo', ficha.repo, '--body', msg]);
+  });
+  if (pend.autoConcluir) {
+    feito('mover_concluido', () => {
+      if (ficha.colunas_ids?.concluido && pend.itemId) moverCartao(ficha, pend.itemId, 'concluido');
+    });
+    feito('fechar_issue', () =>
+      gh(['issue', 'close', String(n), '--repo', ficha.repo, '--comment', `Cartão #${n} concluído após merge aprovado por ${pend.aprovadoPor} via chat.`]),
+    );
+  }
   const avisos = pend.tipo === TIPO_REVIEW_RISCO ? ['GH_LOCAL_E_ANALISTA'] : [];
   if (!arvoreLimpa(cwd)) avisos.push('ARVORE_SUJA');
   else {
@@ -102,9 +113,106 @@ function concluir(cwd, ficha, n, e, pend, situacao) {
     if (b.code !== 0) avisos.push('GIT_FALHOU');
   }
   const { efeitos: _x, corpo: _c, ...reg } = pend;
-  const { merge_pendente: _p, ...limpo } = e;
+  const { merge_pendente: _p, ...limpo } = e || {};
   gravarEstadoHom(cwd, n, { ...limpo, merge: reg });
-  return { ok: true, situacao, pr: pend.pr, sha_squash: pend.sha, tipo: pend.tipo, avisos };
+  return {
+    ok: true,
+    situacao,
+    pr: pend.pr,
+    sha_squash: pend.sha,
+    tipo: pend.tipo,
+    ...(pend.aprovadoPor ? { aprovado_por: pend.aprovadoPor, frase: pend.frase } : {}),
+    ...(pend.autoConcluir ? { concluido: true, issue_fechada: true } : {}),
+    avisos,
+  };
+}
+
+function encontrarPrCartao(cwd, ficha, n) {
+  let b = '';
+  try {
+    b = branchAtual(cwd);
+  } catch {}
+  if (b && Object.values(ficha.prefixos_branch).some((p) => b.startsWith(`${p}${n}-`))) {
+    const p = prAberto(ficha, b);
+    if (p) return lerPr(ficha, p.url);
+  }
+  const lista = ghJson(['pr', 'list', '--repo', ficha.repo, '--state', 'open', '--json', CAMPOS_PR]) || [];
+  const achado = lista.find((p) =>
+    Object.values(ficha.prefixos_branch).some((pref) => String(p.headRefName || '').startsWith(`${pref}${n}-`)),
+  );
+  if (!achado) throw new ErroGov('SEM_PR');
+  return achado;
+}
+
+function cardMergeChat(cwd, ficha, n, e, o) {
+  const frase = String(o.frase || '').trim();
+  if (!frase) throw new ErroGov('CONFIRMACAO_CHAT');
+  const cartao = acharCartao(ficha, n);
+  const pr = encontrarPrCartao(cwd, ficha, n);
+  if (pr.state !== 'OPEN' || pr.isDraft || pr.baseRefName !== ficha.branch_principal)
+    throw new ErroGov('SEM_PR', `O PR ${pr.url} precisa estar aberto, fora de rascunho e apontando para ${ficha.branch_principal}.`);
+  if (o.commit && !String(pr.headRefOid || '').startsWith(String(o.commit)))
+    throw new ErroGov('ASSINATURA_DE_OUTRO_COMMIT', 'Houve commit novo no PR após a revisão; revise e peça nova aprovação.');
+  let branchLocal = '';
+  try {
+    branchLocal = branchAtual(cwd);
+  } catch {}
+  if (branchLocal && branchLocal === pr.headRefName) {
+    const headLocal = git(cwd, ['rev-parse', 'HEAD']).out;
+    if (headLocal !== pr.headRefOid)
+      throw new ErroGov('ASSINATURA_DE_OUTRO_COMMIT', `O PR (${pr.headRefOid.slice(0, 7)}) difere do HEAD local (${headLocal.slice(0, 7)}).`);
+    const gate = rodarGateLocal(cwd, ficha, n);
+    if (!gate.ok) {
+      const sohParidade = gate.falhas.length === 1 && gate.falhas[0].id === 'B5';
+      throw new ErroGov(
+        sohParidade ? 'PARIDADE_DIVERGENTE' : 'GATE_FALHOU',
+        gate.falhas.map((f) => `${f.id} (${f.texto}): ${String(f.prova || '').split('\n')[0]}`).join(' | '),
+      );
+    }
+  }
+  exigirChecks(ficha, pr);
+  exigirIntegravel(ficha, pr, o.esperaMs ?? 3000);
+  const aprovadoPor = String(o.aprovadoPor || ficha.analistas?.[0] || loginAgente() || 'usuario').trim();
+  const agora = new Date().toISOString();
+  const tipo = 'chat (aprovação explícita do usuário)';
+  const reg = {
+    cartao: n,
+    repo: ficha.repo,
+    pr: pr.url,
+    tipo,
+    analista: aprovadoPor,
+    texto: frase,
+    em: agora,
+    commit: pr.headRefOid,
+    ambiente: ficha.deploy_hom ? ficha.ambientes.hom : 'chat',
+    resultado: 'aprovado',
+    evidencia: 'chat (frase literal do usuário)',
+  };
+  const corpoPrAtualizado = registrarSecao(pr.body || '', 'Assinatura', `## Assinatura\n\n${textoAssinatura(reg)}`);
+  ghComCorpo(['pr', 'edit', pr.url, '--repo', ficha.repo], corpoPrAtualizado);
+  const autoConcluir = !ficha.deploy_prd;
+  return concluir(
+    cwd,
+    ficha,
+    n,
+    e || { id: n, branch: pr.headRefName, pr: { number: pr.number, url: pr.url }, sha: pr.headRefOid },
+    {
+      pr: pr.url,
+      commit: pr.headRefOid,
+      branch: pr.headRefName,
+      titulo: `${pr.title} (#${pr.number})`,
+      em: agora,
+      tipo,
+      aprovadoPor,
+      frase,
+      itemId: cartao.itemId,
+      autoConcluir,
+      corpo: corpoSquash(reg, n),
+      sha: '',
+      efeitos: {},
+    },
+    'integrado',
+  );
 }
 
 export function cardMerge(cwd, ficha, id, o = {}) {
@@ -113,6 +221,7 @@ export function cardMerge(cwd, ficha, id, o = {}) {
   if (e?.merge && !e.merge_pendente)
     return { ok: true, situacao: 'ja_integrado', pr: e.merge.pr, sha_squash: e.merge.sha, tipo: e.merge.tipo, avisos: [] };
   if (e?.merge_pendente?.efeitos?.merge) return concluir(cwd, ficha, n, e, e.merge_pendente, 'integrado');
+  if (ehModoChat(ficha) && (!e?.assinatura || o.frase)) return cardMergeChat(cwd, ficha, n, e, o);
   const cartao = acharCartao(ficha, n);
   const statusOk = ficha.colunas?.aprovado ? norm(ficha.colunas.aprovado) : norm(ficha.colunas.em_validacao);
   const esperado = ficha.colunas?.aprovado || ficha.colunas.em_validacao;

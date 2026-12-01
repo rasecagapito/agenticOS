@@ -43,12 +43,12 @@ Ativa quando `.agentic-os/governanca.json` existe.
 
 | # | Item exigido | Verificação |
 |---|--------------|-------------|
-| F1 | `.agentic-os/governanca.json` válido e **sem segredo** | JSON lê; `repo`, `project.owner/number`, 7 colunas, ≥1 analista, ambientes, prefixos; nenhuma chave com token/secret/senha/password/api_key |
-| F2 | `automation/procedures/cartao.md` + `.agentic-os/bin/github-setup.mjs` | Ambos presentes |
+| F1 | `.agentic-os/governanca.json` válido e **sem segredo** | JSON lê; `repo`, `project.owner/number`, colunas, ≥1 analista, ambientes, prefixos, `modo_aprovacao`; nenhuma chave com token/secret/senha/password/api_key |
+| F2 | `automation/procedures/{cartao,git-pr-merge}.md` + `.agentic-os/bin/github-setup.mjs` | Presentes |
 | F3 | `.claude/commands/cartao.md` é wrapper fino | ≤ 6 linhas, aponta para o procedimento |
-| F4 | Bloco `agentic-os:governanca` em `automation/guardrails.md` | Contém as 14 proibições |
+| F4 | Bloco `agentic-os:governanca` em `automation/guardrails.md` | Contém as 18 proibições e referência a `git-pr-merge.md` |
 | F5 | `docs/tasks/` existe | Pasta presente |
-| F6 | `.github/CODEOWNERS` com bloco `agentic-os:governanca` listando os analistas da ficha | Logins iguais aos da ficha |
+| F6 | *(Se `modo_aprovacao === "github_review"`)* `.github/CODEOWNERS` com bloco `agentic-os:governanca` | Logins iguais aos da ficha (omitido no modo `chat`) |
 | F7 | `.claude/agents/supervisor.md` presente, `model: opus`, sem `Edit`/`Write` nas ferramentas | Frontmatter lido |
 | F8 | `.gitignore` com `.agentic-os/supervisor/` e `automation/procedures/cartao.md` com `/cartao revisar` | Ambos presentes |
 | F9 | `.gitignore` com `.agentic-os/hom/` e procedimento com `/cartao hom` e `/cartao assinatura` | Ambos presentes |

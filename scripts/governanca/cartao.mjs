@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { norm } from './colunas.mjs';
 import { ErroGov } from './erros.mjs';
+import { ehModoChat } from './ficha.mjs';
 import { gh, ghJson } from './gh.mjs';
 import { arvoreLimpa, branchAtual, branchExiste, git, pushBranch } from './git.mjs';
 import { caminhoTask, nomeBranch, slug } from './nomes.mjs';
-import { arquivosSujos, exigirRevisao, secaoSupervisor } from './supervisor.mjs';
+import { acharProposal, arquivosSujos, exigirRevisao, revisaoOpcionalValida, rodarGateLocal, secaoSupervisor } from './supervisor.mjs';
 
 export function acharCartao(ficha, id) {
   const { owner, number } = ficha.project;
@@ -85,7 +86,49 @@ export function cardStart(cwd, ficha, id, { tipo = 'feature', desc, dryRun = fal
   return { ok: true, branch, task, acoes };
 }
 
-export function corpoPr({ id, titulo, ficha, task, supervisor }) {
+function resumoProposal(cwd, id) {
+  const rel = acharProposal(cwd, id);
+  if (!rel) return null;
+  try {
+    const txt = fs.readFileSync(path.join(cwd, rel), 'utf8').replace(/\r\n/g, '\n');
+    const secao = (nome) => {
+      const m = txt.match(new RegExp(`^##\\s+${nome}[^\\n]*\\n([\\s\\S]*?)(?=^##\\s|(?![\\s\\S]))`, 'im'));
+      return m ? m[1].trim() : '';
+    };
+    const pq = secao('Porqu[eê]');
+    const entra = secao('Escopo|O que entra');
+    return [pq, entra].filter(Boolean).join('\n\n').slice(0, 1200) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function corpoPr({ id, titulo, ficha, task, supervisor, gate, escopo, pendentes, atribuicao }) {
+  if (ehModoChat(ficha) && (!ficha.supervisor_obrigatorio || !supervisor)) {
+    const linhasTestes = [];
+    if (gate?.b1) linhasTestes.push(`- Testes (${ficha.comando_testes || 'sem comando'}): ${gate.b1.status} — ${String(gate.b1.prova || '').split('\n')[0]}`);
+    if (gate?.b2) linhasTestes.push(`- Segredos no diff: ${gate.b2.status} — ${String(gate.b2.prova || '').split('\n')[0]}`);
+    if (gate?.b5) linhasTestes.push(`- Paridade: ${gate.b5.status} — ${String(gate.b5.prova || '').split('\n')[0]}`);
+    return [
+      `Cartão #${id} — ${titulo}`,
+      `Issue: https://github.com/${ficha.repo}/issues/${id}`,
+      `Project: ${ficha.project.url}`,
+      task ? `TASK: \`${task}\`` : null,
+      '',
+      '## Escopo',
+      escopo || `Implementação referente ao cartão #${id} (${titulo}).`,
+      '',
+      '## Como foi testado',
+      linhasTestes.length ? linhasTestes.join('\n') : '- Gate local verificado na branch do cartão.',
+      '',
+      '## Pendências',
+      pendentes || '- merge pendente — aguardando aprovação explícita do usuário no chat.',
+      supervisor ? `\n${supervisor}` : null,
+      atribuicao ? `\n${atribuicao}` : null,
+    ]
+      .filter((l) => l !== null)
+      .join('\n');
+  }
   return [
     `Cartão #${id} — ${titulo}`,
     `Project: ${ficha.project.url}`,
@@ -148,41 +191,67 @@ export function registrarPr(texto, url, agora) {
   return texto.replace(/^\| PR \|.*\|$/m, `| PR | ${url} |`).trimEnd() + `\n- ${agora} — PR aberto: ${url}\n`;
 }
 
-export function cardPr(cwd, ficha, id, { dryRun = false } = {}) {
+export function cardPr(cwd, ficha, id, { dryRun = false, atribuicao = '' } = {}) {
   if (!/^\d+$/.test(String(id))) throw new ErroGov('PARAMETRO', 'O ID do cartão é o número da issue.');
   const atual = branchAtual(cwd);
   if (!Object.values(ficha.prefixos_branch).some((p) => atual.startsWith(`${p}${id}-`)))
     throw new ErroGov('BRANCH_ERRADA', `A branch atual "${atual}" não é do cartão #${id}.`);
   const sujos = arquivosSujos(cwd);
   if (sujos.length) throw new ErroGov('ARVORE_SUJA', `Alterações fora do commit (ignore artefatos no .gitignore): ${sujos.slice(0, 5).join(', ')}`);
-  const supervisor = secaoSupervisor(exigirRevisao(cwd, Number(id)));
+  const modoChat = ehModoChat(ficha);
+  const exigirSup = !modoChat || ficha.supervisor_obrigatorio === true;
+  let supervisor = null;
+  let gate = null;
+  if (exigirSup) {
+    supervisor = secaoSupervisor(exigirRevisao(cwd, Number(id)));
+  } else {
+    gate = rodarGateLocal(cwd, ficha, Number(id));
+    if (!gate.ok) {
+      const sohParidade = gate.falhas.length === 1 && gate.falhas[0].id === 'B5';
+      throw new ErroGov(
+        sohParidade ? 'PARIDADE_DIVERGENTE' : 'GATE_FALHOU',
+        gate.falhas.map((f) => `${f.id} (${f.texto}): ${String(f.prova || '').split('\n')[0]}`).join(' | '),
+      );
+    }
+    const revOpc = revisaoOpcionalValida(cwd, Number(id));
+    if (revOpc) supervisor = secaoSupervisor(revOpc);
+  }
   const c = acharCartao(ficha, id);
   const dirTasks = path.join(cwd, 'docs', 'tasks');
   const nome = fs.existsSync(dirTasks) ? fs.readdirSync(dirTasks).find((f) => f.startsWith(`TASK-${id}-`)) : null;
   const task = nome ? `docs/tasks/${nome}` : null;
   const existente = prAberto(ficha, atual);
   const acoes = [
-    'exigir revisão do Supervisor (nota 10 ou liberação do usuário)',
+    exigirSup ? 'exigir revisão do Supervisor (nota 10 ou liberação do usuário)' : 'rodar gate local objetivo (testes, segredos e paridade)',
     `git push -u origin ${atual}`,
     existente ? `PR já aberto: ${existente.url}` : `gh pr create --base ${ficha.branch_principal} --head ${atual}`,
-    existente ? `atualizar corpo do PR ${existente.url}` : 'corpo do PR com a seção Supervisor',
+    existente ? `atualizar corpo do PR ${existente.url}` : supervisor ? 'corpo do PR com a seção Supervisor' : 'corpo do PR no padrão do projeto',
     existente ? 'cartão já comentado' : `comentar o link do PR no cartão #${id}`,
+    ...(modoChat && !ficha.deploy_hom ? [`mover cartão #${id} → ${ficha.colunas.em_validacao}`] : []),
     task ? `registrar o PR em ${task}` : 'sem TASK para registrar',
   ];
-  if (dryRun) return { ok: true, dry_run: true, branch: atual, acoes };
+  if (dryRun) return { ok: true, dry_run: true, branch: atual, modo_aprovacao: modoChat ? 'chat' : 'github_review', acoes };
   pushBranch(cwd, atual, ficha.branch_principal);
   let url = existente?.url;
-  const corpo = corpoPr({ id, titulo: c.titulo, ficha, task, supervisor });
+  const escopo = modoChat ? resumoProposal(cwd, Number(id)) : null;
+  const corpo = corpoPr({ id, titulo: c.titulo, ficha, task, supervisor, gate, escopo, atribuicao });
   if (!url) {
     url = ghComCorpo(['pr', 'create', '--repo', ficha.repo, '--base', ficha.branch_principal, '--head', atual, '--title', `[#${id}] ${c.titulo}`], corpo).stdout.trim();
-    gh(['issue', 'comment', String(id), '--repo', ficha.repo, '--body', `PR aberto: ${url} — aguardando aprovação do analista.`]);
+    const msgIssue = modoChat
+      ? `PR aberto: ${url} — merge pendente (aguardando aprovação do usuário no chat).`
+      : `PR aberto: ${url} — aguardando aprovação do analista.`;
+    gh(['issue', 'comment', String(id), '--repo', ficha.repo, '--body', msgIssue]);
   } else {
     ghComCorpo(['pr', 'edit', url, '--repo', ficha.repo], corpo);
+  }
+  if (modoChat && !ficha.deploy_hom && ficha.colunas?.em_validacao && ficha.colunas_ids?.em_validacao && norm(c.status) !== norm(ficha.colunas.em_validacao)) {
+    moverCartao(ficha, c.itemId, 'em_validacao');
   }
   if (task) {
     const abs = path.join(cwd, task);
     const antes = fs.readFileSync(abs, 'utf8');
-    const depois = registrarSupervisor(registrarPr(antes, url, new Date().toISOString()), supervisor);
+    const comPr = registrarPr(antes, url, new Date().toISOString());
+    const depois = supervisor ? registrarSupervisor(comPr, supervisor) : comPr;
     if (depois !== antes) {
       fs.writeFileSync(abs, depois);
       git(cwd, ['add', task]);
@@ -190,7 +259,14 @@ export function cardPr(cwd, ficha, id, { dryRun = false } = {}) {
       pushBranch(cwd, atual, ficha.branch_principal);
     }
   }
-  return { ok: true, branch: atual, pr: url, acoes };
+  return {
+    ok: true,
+    branch: atual,
+    pr: url,
+    ...(gate ? { sha: git(cwd, ['rev-parse', 'HEAD']).out, gate } : {}),
+    situacao: modoChat && !ficha.deploy_hom ? 'merge_pendente' : 'pr_aberto',
+    acoes,
+  };
 }
 
 export function cardBlock(ficha, id, { motivo = '' } = {}) {
@@ -236,7 +312,16 @@ export function cardQueue(ficha, ids) {
       branch: nomeBranch(ficha, tipo, n, d),
       task: caminhoTask(n, d),
       publicar_hom_automatico: fila.length === 0 && !!ficha.deploy_hom,
+      modo_aprovacao: ehModoChat(ficha) ? 'chat' : 'github_review',
+      supervisor_obrigatorio: !!ficha.supervisor_obrigatorio,
     });
   }
-  return { ok: true, total: fila.length, deploy_hom_automatico: !!ficha.deploy_hom, fila };
+  return {
+    ok: true,
+    total: fila.length,
+    deploy_hom_automatico: !!ficha.deploy_hom,
+    modo_aprovacao: ehModoChat(ficha) ? 'chat' : 'github_review',
+    supervisor_obrigatorio: !!ficha.supervisor_obrigatorio,
+    fila,
+  };
 }
