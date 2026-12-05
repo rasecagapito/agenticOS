@@ -21,16 +21,45 @@ export function tierIndex(tiers, ref) {
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Override explícito do usuário: "nivel:avancado <pedido>".
+// Override explícito do usuário: "nivel:avancado <pedido>" ou diretiva natural ("usar o profundo", "use o padrao...").
 // Retorna { tierIndex, prompt } ou null.
 export function parseOverride(prompt, tiers, prefix = 'nivel:') {
   const nfc = String(prompt || '').trimStart().normalize('NFC');
-  const m = strip(nfc).match(new RegExp('^' + escRe(strip(prefix)) + '([a-z]+)\\b'));
-  if (!m) return null;
-  const i = tiers.findIndex((t) => strip(t.id) === m[1] || strip(t.agent) === m[1]);
-  if (i === -1) return null;
-  const rest = nfc.slice(m[0].length).trimStart();
-  return { tierIndex: i, prompt: rest };
+  const stripped = strip(nfc);
+  const m = stripped.match(new RegExp('^' + escRe(strip(prefix)) + '([a-z]+)\\b'));
+  if (m) {
+    const i = tiers.findIndex((t) => strip(t.id) === m[1] || strip(t.agent) === m[1]);
+    if (i !== -1) {
+      const rest = nfc.slice(m[0].length).trimStart();
+      return { tierIndex: i, prompt: rest };
+    }
+    return null;
+  }
+
+  // Diretiva natural inequívoca no início ou fim da frase.
+  const verbos = '(?:usar|use|rodar\\s+(?:no|com)|com)';
+  const inicio = stripped.match(new RegExp(`^${verbos}\\s+(?:o\\s+)?([a-z]+)\\b[\\s,:;-]*(?:para\\s+)?`));
+  if (inicio) {
+    const i = tierIndex(tiers, inicio[1]);
+    if (i !== -1) {
+      const rest = nfc.slice(inicio[0].length).trimStart() || nfc;
+      return { tierIndex: i, prompt: rest };
+    }
+  }
+  const fim = stripped.match(new RegExp(`[\\s,;.-]*${verbos}\\s+(?:o\\s+)?([a-z]+)[\\s.!?]*$`));
+  if (fim) {
+    const i = tierIndex(tiers, fim[1]);
+    if (i !== -1) {
+      const rest = nfc.slice(0, fim.index).trimEnd() || nfc;
+      return { tierIndex: i, prompt: rest };
+    }
+  }
+  return null;
+}
+
+// Reconhece comando /orquestrar ou /loop profundo (sempre vai para profundo/Opus).
+export function isOrquestrarCommand(prompt) {
+  return /^\s*\/(?:orquestrar|loop\s+profundo)\b/i.test(String(prompt || ''));
 }
 
 // Mensagens que o próprio Claude Code injeta como prompt (ex.: aviso de subagente em segundo
@@ -175,14 +204,17 @@ function applyEscalateOn(cfg, i, extras, fmt, trail) {
 // Decide o tier. classification | null (falha):
 //  - modo "jev":    { escolha, confianca, probabilidades?, risco, extras? } → policy (confianca|probabilidades).
 //  - modo "regras": { nivel, confianca, risco, extras? } → classe define o tier; risco e confiança sobem.
-// opts: { override: tierIndex, regra: {tierIndex, nome}, continuacao: {tierIndex}, erro }
-export function decide(cfg, classification, { override = null, regra = null, continuacao = null, erro = null } = {}) {
+// opts: { override: tierIndex, orquestrar: boolean, regra: {tierIndex, nome}, continuacao: {tierIndex}, erro }
+export function decide(cfg, classification, { override = null, orquestrar = false, regra = null, continuacao = null, erro = null } = {}) {
   const { tiers, thresholds } = cfg;
   const top = tiers.length - 1;
   const fmt = (n) => (n == null ? '?' : n.toFixed(2).replace(/^0/, ''));
 
   if (override != null) {
     return pack(tiers[override], 'override', `override do usuario → ${tiers[override].agent}`);
+  }
+  if (orquestrar) {
+    return pack(tiers[top], 'orquestrar', `comando /orquestrar → ${tiers[top].agent}`);
   }
   if (regra) {
     const t = tiers[regra.tierIndex];

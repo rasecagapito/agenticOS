@@ -37,5 +37,6 @@ if (!installer || !fs.existsSync(installer)) {
   );
   process.exit(1);
 }
-const r = spawnSync(process.execPath, [installer, PROJECT_DIR], { stdio: 'inherit' });
+const extraArgs = process.argv.slice(2);
+const r = spawnSync(process.execPath, [installer, PROJECT_DIR, ...extraArgs], { stdio: 'inherit' });
 process.exit(r.status ?? 1);

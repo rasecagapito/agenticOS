@@ -3,7 +3,7 @@
 // Qualquer falha do classificador cai no fallback_tier (padrão: o mais forte). Nunca bloqueia o prompt.
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { decide, extractPedido, isBypass, isEnvelope, matchContinuacao, matchRule, parseOverride } from './decide.mjs';
+import { decide, extractPedido, isBypass, isEnvelope, isOrquestrarCommand, matchContinuacao, matchRule, parseOverride } from './decide.mjs';
 import { appendLog, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, runStateCommand, summaryMaxChars } from './lib.mjs';
 
 const readStdin = () =>
@@ -93,44 +93,73 @@ function compactAnswer(a) {
   return a;
 }
 
+const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504, 529]);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export async function classify(cfg, pedido, anterior = null, situacao = null) {
   const c = cfg.classifier;
   const key = process.env[c.api_key_env];
   if (!key) throw new Error(`sem ${c.api_key_env}`);
   const state = buildState(cfg, pedido, anterior, situacao);
   const questions = buildQuestions(cfg, !!anterior);
-  const body = { model: c.model, state, questions };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), c.timeout_ms || 5000);
-  try {
-    const res = await fetch(c.endpoint, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
-    const r = j.answers?.risco?.noul ?? null;
-    const extras = {};
-    for (const id of Object.keys(questions)) {
-      if (!RESERVED.has(id) && j.answers?.[id]) extras[id] = j.answers[id];
+  const body = JSON.stringify({ model: c.model, state, questions });
+  const timeoutMs = c.timeout_ms || 5000;
+  const maxRetries = Math.max(0, Number(c.retries ?? 1) || 0);
+  const retryDelay = Math.max(0, Number(c.retry_delay_ms ?? 250) || 0);
+  const deadline = Date.now() + timeoutMs;
+
+  let lastErr;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      lastErr = new Error(`timeout ${timeoutMs}ms`);
+      break;
     }
-    const ex = Object.keys(extras).length ? { extras } : {};
-    const s = j.answers?.subagente;
-    if (s) {
-      if (!s.choice) throw new Error('resposta sem subagente');
-      const probabilidades = s.probabilities && Object.keys(s.probabilities).length ? { probabilidades: s.probabilities } : {};
-      return { escolha: s.choice, confianca: s.confidence ?? null, ...probabilidades, risco: r, ...ex };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), remaining);
+    try {
+      const res = await fetch(c.endpoint, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body,
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.transient = TRANSIENT_STATUS.has(res.status);
+        throw err;
+      }
+      const j = await res.json();
+      const r = j.answers?.risco?.noul ?? null;
+      const extras = {};
+      for (const id of Object.keys(questions)) {
+        if (!RESERVED.has(id) && j.answers?.[id]) extras[id] = j.answers[id];
+      }
+      const ex = Object.keys(extras).length ? { extras } : {};
+      const s = j.answers?.subagente;
+      if (s) {
+        if (!s.choice) throw new Error('resposta sem subagente');
+        const probabilidades = s.probabilities && Object.keys(s.probabilities).length ? { probabilidades: s.probabilities } : {};
+        return { escolha: s.choice, confianca: s.confidence ?? null, ...probabilidades, risco: r, ...ex };
+      }
+      const n = j.answers?.nivel;
+      if (!n?.choice) throw new Error('resposta sem nivel');
+      return { nivel: n.choice, confianca: n.confidence ?? null, risco: r, ...ex };
+    } catch (e) {
+      const isAbort = e.name === 'AbortError';
+      lastErr = new Error(isAbort ? `timeout ${timeoutMs}ms` : e.message);
+      const canRetry =
+        attempt < maxRetries &&
+        !isAbort &&
+        (e.transient === true || e.transient === undefined) &&
+        Date.now() + retryDelay < deadline;
+      if (!canRetry) break;
+      if (retryDelay > 0) await sleep(retryDelay);
+    } finally {
+      clearTimeout(timer);
     }
-    const n = j.answers?.nivel;
-    if (!n?.choice) throw new Error('resposta sem nivel');
-    return { nivel: n.choice, confianca: n.confidence ?? null, risco: r, ...ex };
-  } catch (e) {
-    throw new Error(e.name === 'AbortError' ? `timeout ${c.timeout_ms}ms` : e.message);
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr;
 }
 
 export function contextLine(d, cls) {
@@ -140,14 +169,20 @@ export function contextLine(d, cls) {
       ? `${cls.escolha != null ? `jev escolheu=${cls.escolha}` : `nível=${cls.nivel}`} conf=${f(cls.confianca)} risco=${f(cls.risco)}`
       : d.origem === 'override'
         ? 'nível escolhido pelo usuário'
-        : d.origem.startsWith('regra:')
-          ? `${d.origem} (sem Jev)`
-          : d.origem === 'continuacao'
-            ? 'continuação da tarefa anterior (sem Jev)'
-            : 'classificador indisponível';
+        : d.origem === 'orquestrar'
+          ? 'comando /orquestrar (coordenador profundo, sem Jev)'
+          : d.origem.startsWith('regra:')
+            ? `${d.origem} (sem Jev)`
+            : d.origem === 'continuacao'
+              ? 'continuação da tarefa anterior (sem Jev)'
+              : 'classificador indisponível';
+  const proc =
+    d.origem === 'orquestrar'
+      ? 'automation/procedures/orquestrar.md e automation/procedures/route.md'
+      : 'automation/procedures/route.md';
   return (
     `ROTEADOR: ${head} → delegar a subagent_type="${d.subagente}" (${d.modelo}). ` +
-    `Motivo: ${d.justificativa}. Siga automation/procedures/route.md: delegue via Agent tool, ` +
+    `Motivo: ${d.justificativa}. Siga ${proc}: delegue via Agent tool, ` +
     `não execute o trabalho diretamente e responda só com o resumo do subagente.`
   );
 }
@@ -198,16 +233,17 @@ async function main() {
     }
     return;
   }
-  if (isBypass(prompt, cfg.bypass_prefixes)) return;
+  const orq = isOrquestrarCommand(prompt);
+  if (!orq && isBypass(prompt, cfg.bypass_prefixes)) return;
 
-  const ov = parseOverride(prompt, cfg.tiers, cfg.override_prefix);
+  const ov = orq ? null : parseOverride(prompt, cfg.tiers, cfg.override_prefix);
   const pedido = ov ? ov.prompt : prompt;
-  // Ordem: override → rules → continuação → Jev (+ policy, escalate_on). Rules/continuação não chamam o Jev.
-  const regra = ov ? null : matchRule(cfg, pedido);
+  // Ordem: /orquestrar → override → rules → continuação → Jev (+ policy, escalate_on). Não chamam o Jev.
+  const regra = orq || ov ? null : matchRule(cfg, pedido);
   const prev =
-    ov || regra || (cfg.context_previous === false && !cfg.continuacao) ? null : previousDecision(input.session_id);
-  const cont = ov || regra ? null : matchContinuacao(cfg, pedido, prev);
-  const semJev = !!(ov || regra || cont);
+    orq || ov || regra || (cfg.context_previous === false && !cfg.continuacao) ? null : previousDecision(input.session_id);
+  const cont = orq || ov || regra ? null : matchContinuacao(cfg, pedido, prev);
+  const semJev = !!(orq || ov || regra || cont);
   let cls = null;
   let erro = null;
   let stateErro;
@@ -230,7 +266,7 @@ async function main() {
   // Problema de chave (ausente/recusada) ≠ falha passageira: pode ter destino próprio e avisa o humano.
   const chave = keyProblem(erro);
   const cfgDecisao = chave && cfg.fallback_sem_chave ? { ...cfg, fallback_tier: cfg.fallback_sem_chave } : cfg;
-  const d = decide(cfgDecisao, cls, { override: ov ? ov.tierIndex : null, regra, continuacao: cont, erro });
+  const d = decide(cfgDecisao, cls, { override: ov ? ov.tierIndex : null, orquestrar: orq, regra, continuacao: cont, erro });
   const avisar = !!chave && !keyWarnedThisSession(input.session_id);
 
   const n = cfg.preview_chars ?? 80;

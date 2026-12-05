@@ -16,6 +16,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(REPO, 'template', 'E-roteador');
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
+const APLICAR_REC = args.includes('--aplicar-recomendados');
 const DEST = path.resolve(args.find((a) => !a.startsWith('--')) || process.cwd());
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const START = '<!-- agentic-os:router:start';
@@ -70,7 +71,10 @@ for (const f of fs.readdirSync(path.join(SRC, '.claude', 'router'))) {
   copy(path.join('.claude', 'router', f));
 }
 copy(path.join('automation', 'procedures', 'route.md'));
+copy(path.join('automation', 'procedures', 'orquestrar.md'));
 copy(path.join('.claude', 'commands', 'router-update.md'));
+copy(path.join('.claude', 'commands', 'router-stats.md'));
+copy(path.join('.claude', 'commands', 'orquestrar.md'));
 write(path.join('.claude', 'router', 'VERSION'), VERSION + '\n');
 
 // 2. config.json: preserva o local, só acrescenta chaves novas do template
@@ -92,10 +96,52 @@ const OPT_IN = [
   'state_command',
 ];
 const tplBase = localCfg ? Object.fromEntries(Object.entries(tplCfg).filter(([k]) => !OPT_IN.includes(k))) : tplCfg;
-const merged = localCfg ? { ...tplBase, ...localCfg } : tplCfg;
+let merged = localCfg ? { ...tplBase, ...localCfg } : { ...tplCfg };
+if (localCfg && APLICAR_REC) {
+  const REC_KEYS = [
+    'instructions_choice',
+    'policy',
+    'risk_question',
+    'agent_criteria',
+    'extra_questions',
+    'escalate_on',
+    'continuacao',
+    'rules',
+    'preview_chars',
+    'project_summary_sources',
+    'state_project_summary_max_chars',
+    'state_command',
+  ];
+  for (const k of REC_KEYS) {
+    if (k in tplCfg) merged[k] = tplCfg[k];
+  }
+  merged.classifier = {
+    ...(merged.classifier || {}),
+    retries: tplCfg.classifier?.retries ?? 1,
+    retry_delay_ms: tplCfg.classifier?.retry_delay_ms ?? 250,
+  };
+  note('config.json: recomendados v2.2 aplicados (critérios, noul paralelos, rules, state_command, retries)');
+}
+if (!localCfg && (!merged.domain_summary || !String(merged.domain_summary).trim())) {
+  for (const rel of ['context/produto.md', 'context/stack.md']) {
+    const p = path.join(DEST, rel);
+    if (!fs.existsSync(p)) continue;
+    const raw = fs
+      .readFileSync(p, 'utf8')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/^#+\s*/gm, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (raw) {
+      merged.domain_summary = raw.slice(0, 400);
+      note(`config.json: domain_summary extraído de ${rel}`);
+      break;
+    }
+  }
+}
 const added = localCfg ? Object.keys(tplBase).filter((k) => !(k in localCfg)) : [];
 if (added.length) note(`config.json: chaves novas ${added.join(', ')}`);
-const optional = localCfg ? OPT_IN.filter((k) => k in tplCfg && !(k in localCfg)) : [];
+const optional = localCfg && !APLICAR_REC ? OPT_IN.filter((k) => k in tplCfg && !(k in localCfg)) : [];
 if (optional.length) note(`config.json: opcionais da v1.7 não ativadas (ver docs/ROUTER.md): ${optional.join(', ')}`);
 write(cfgRel, JSON.stringify(merged, null, 2) + '\n');
 
@@ -190,12 +236,16 @@ brain =
     : (brain.trimEnd() ? brain.trimEnd() + '\n\n' : '') + block + '\n';
 write('CLAUDE.md', brain);
 
-// 7. .gitignore: log é local
+// 7. .gitignore: log e estado de orquestração são locais
 const giRel = '.gitignore';
-const gi = fs.existsSync(path.join(DEST, giRel)) ? fs.readFileSync(path.join(DEST, giRel), 'utf8') : '';
+let gi = fs.existsSync(path.join(DEST, giRel)) ? fs.readFileSync(path.join(DEST, giRel), 'utf8') : '';
 if (!gi.includes('.claude/router/decisions.jsonl')) {
-  write(giRel, (gi.trimEnd() ? gi.trimEnd() + '\n\n' : '') + '# Roteador de modelos (log local)\n.claude/router/decisions.jsonl\n');
+  gi = (gi.trimEnd() ? gi.trimEnd() + '\n\n' : '') + '# Roteador de modelos (log local)\n.claude/router/decisions.jsonl\n';
 }
+if (!gi.includes('.agentic-os/orquestracao.json')) {
+  gi = (gi.trimEnd() ? gi.trimEnd() + '\n\n' : '') + '# Estado local do /orquestrar\n.agentic-os/orquestracao.json\n';
+}
+write(giRel, gi);
 
 console.log(`Roteador de modelos v${VERSION} ${DRY ? '(dry-run) ' : ''}→ ${DEST}`);
 console.log(log.length ? log.map((l) => '  - ' + l).join('\n') : '  - nada a mudar (já atualizado)');

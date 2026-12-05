@@ -81,8 +81,18 @@ estruturado e enxuto, critérios estruturados, só perguntas que o código conso
 | `bypass_patterns` | array de regex | envelopes do harness (abaixo) | **mesmo default** (seguro; `[]` desliga) |
 
 ### Ordem de decisão
-`bypass_patterns` (envelope) → `!`/`/` (bypass) → `nivel:` (override) → `rules` → `continuacao` → Jev + `policy` → `escalate_on` → teto.
-`rules` e `continuacao` não chamam o Jev (`jev_ms: 0`). Falha do Jev → `fallback_tier`.
+`bypass_patterns` (envelope) → `/orquestrar`/`/loop profundo` (`profundo`) → `!`/`/` (bypass) → `nivel:` / diretiva natural (override) → `rules` → `continuacao` → Jev (com retry transitório) + `policy` → `escalate_on` → teto.
+`rules`, `continuacao` e `/orquestrar` não chamam o Jev (`jev_ms: 0`). Falha do Jev após `classifier.retries` (default: 1x com `retry_delay_ms: 250` só em erro de rede/5xx/429) → `fallback_tier`.
+
+## Novidades v2.2 (qualidade de decisão, observabilidade e `/orquestrar`)
+
+- **Critérios e `noul` paralelos por padrão (`extra_questions` + `escalate_on`):** além de `subagente`, o template envia 3 perguntas `noul` atômicas na mesma chamada (`analise_arquitetura`, `risco_critico`, `multiarquivo_integracao`). Pedidos somente leitura que envolvem auditoria, arquitetura, planejamento ou SPEC agora têm piso elevado para `profundo` (Opus) em vez de cair no `rapido`.
+- **`state` enxuto + contexto vivo (`state-situacao.mjs`):** `state_project_summary_max_chars` passa para `1200` (removendo comentários e tabelas repetitivas com `stripBoilerplate`) priorizando `context/`, acompanhado de `state_command` leve (`branch`, `tipo_branch`, `arquivos_alterados`, `change_ativa`, `loop_ativo`). Em instalações novas, `domain_summary` é extraído automaticamente de `context/produto.md` ou `context/stack.md` se existir.
+- **Override natural e continuações naturais:** frases com diretiva explícita (`"usar o profundo"`, `"use o padrao para..."`) e continuações como `"vamos seguir o projeto"` / `"próximo passo"` (até 60 chars) são reconhecidas sem gastar chamada ao Jev.
+- **Fixação de versão do Jev:** durante desenvolvimento/calibração use `"model": "jev-latest"`; após validar seus limiares com `decisions.jsonl` / `scripts/eval-jev.mjs`, recomenda-se fixar uma versão explícita (ex.: `"jev-1.14.0"`) em `classifier.model`.
+- **Observabilidade (`/router-stats` e `scripts/eval-jev.mjs`):** rode `/router-stats` (`node .claude/router/stats.mjs`) para auditar taxas de override, escalonamento, borderline (`top prob < 0.70`) e latência p50/p95.
+- **Atualização de projetos antigos:** rode `/router-update --aplicar-recomendados` para atualizar um `config.json` antigo com os defaults v2.2 preservando `tiers`, `domain_summary`, `fallback_sem_chave` e endpoint.
+- **Orquestração contínua (`/orquestrar`):** comando próprio integrado à lógica de loop com coordenador em `profundo` (Opus), delegação paralela segura para `rapido`/`padrao`, validação por critérios de aceite (máx. 3 tentativas), estado em `.agentic-os/orquestracao.json` (`orquestrar-estado.mjs`) e relatório automático a cada 60 min (ver `automation/procedures/orquestrar.md`).
 
 ### `policy`
 - `{"type":"confianca"}` (legado): vale a escolha; confiança < `thresholds.confidence_below` sobe 1.

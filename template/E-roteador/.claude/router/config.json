@@ -4,7 +4,9 @@
     "endpoint": "https://api.typesafe.ai/v1/systemone",
     "model": "jev-latest",
     "api_key_env": "TYPESAFE_API_KEY",
-    "timeout_ms": 5000
+    "timeout_ms": 5000,
+    "retries": 1,
+    "retry_delay_ms": 250
   },
   "decision_mode": "jev",
   "context_previous": true,
@@ -16,51 +18,96 @@
       "profundo": 0.35
     }
   },
-  "rules": [],
+  "rules": [
+    {
+      "nome": "prd_critico",
+      "match": "\\b(deploy\\s+em\\s+prd|produ[cç][aã]o|rollback|migra[cç][aã]o\\s+de\\s+banco)\\b",
+      "tier": "avancado"
+    },
+    {
+      "nome": "status_simples",
+      "match": "^(?:status(?:\\s+com\\s+porcentagem)?|me\\s+passa(?:r)?\\s+o\\s+status(?:\\s+e\\s+a\\s+porcentagem)?)[\\s?.!]*$",
+      "tier": "basico"
+    }
+  ],
   "continuacao": {
-    "match": "^(?:(?:sim|s|ok|okay|pode|seguir|continuar|siga|segue|continue|continua|isso|certo|beleza|fechado|manda ver|vai|bora|op[cç][aã]o \\d+|\\d+)[\\s,.!]*)+$",
-    "max_chars": 40
+    "match": "^(?:(?:sim|s|ok|okay|pode|seguir|continuar|siga|segue|continue|continua|isso|certo|beleza|fechado|manda ver|vai|bora|vamos seguir(?:\\s+o\\s+projeto)?|vamos continuar|pr[oó]ximo passo|op[cç][aã]o \\d+|\\d+)[\\s,.!]*)+$",
+    "max_chars": 60
   },
-  "extra_questions": {},
-  "escalate_on": [],
+  "extra_questions": {
+    "analise_arquitetura": {
+      "type": "noul",
+      "instructions": "O `pedido` exige análise crítica profunda, auditoria, planejamento de tasks, escrita de SPEC ou decisão de arquitetura/design (mesmo sem alterar código)?"
+    },
+    "risco_critico": {
+      "type": "noul",
+      "instructions": "O `pedido` envolve bug sem causa conhecida, segurança, autenticação, migração de dados ou publicação em produção?"
+    },
+    "multiarquivo_integracao": {
+      "type": "noul",
+      "instructions": "O `pedido` exige implementar ou integrar funcionalidade envolvendo vários arquivos, testes ou git merge/release?"
+    }
+  },
+  "escalate_on": [
+    {
+      "question": "analise_arquitetura",
+      "noul_acima": 0.65,
+      "tier_minimo": "avancado"
+    },
+    {
+      "question": "risco_critico",
+      "noul_acima": 0.6,
+      "tier_minimo": "avancado"
+    },
+    {
+      "question": "multiarquivo_integracao",
+      "noul_acima": 0.65,
+      "tier_minimo": "intermediario"
+    }
+  ],
   "risk_question": false,
   "agent_criteria": {
     "rapido": {
-      "definicao": "Mudança pequena, localizada e sem risco, ou pergunta só de leitura (explicar, localizar, resumir) que não altera nada no projeto, mesmo que o assunto seja autenticação, dados ou segurança.",
+      "definicao": "Mudança pequena em 1 arquivo, localizada e sem risco, ou consulta factual simples (localizar trecho, explicar função, checar status) sem análise crítica, revisão ou planejamento.",
       "exemplos": [
         "troque o texto do botão",
         "renomeie esta variável",
         "o que faz esta função?",
-        "o que faz o arquivo middleware.ts?",
-        "onde fica a configuração de autenticação?"
+        "onde fica a configuração de autenticação?",
+        "crie a tag v1.7.0"
       ],
       "exclusoes": [
         "qualquer ALTERAÇÃO que toque dados, autenticação ou vários arquivos",
+        "análise crítica, auditoria, revisão profunda, planejamento de tasks, escrita de SPEC ou decisão de arquitetura (mesmo sem editar código)",
         "investigar a causa de um bug"
       ]
     },
     "padrao": {
-      "definicao": "Trabalho comum de complexidade moderada, com causa e escopo conhecidos.",
+      "definicao": "Trabalho comum de complexidade moderada com causa e escopo conhecidos: nova tela/endpoint, testes, refatoração de módulo, merge/release de rotina ou análise localizada.",
       "exemplos": [
         "crie a tela de cadastro",
         "adicione um endpoint e os testes",
-        "refatore este módulo"
+        "refatore este módulo",
+        "faça o merge e atualize a main"
       ],
       "exclusoes": [
         "bug sem causa conhecida",
-        "mudança de arquitetura, segurança ou migração de dados"
+        "mudança de arquitetura, segurança ou migração de dados",
+        "planejamento amplo, SPEC complexa ou auditoria/validação crítica"
       ]
     },
     "profundo": {
-      "definicao": "Problema difícil ou arriscado, em que errar custa caro.",
+      "definicao": "Problema difícil, ambíguo ou arriscado em que errar custa caro — incluindo planejamento, decisões de arquitetura/design, escrita de SPEC, auditoria crítica e validação rigorosa de entregas, mesmo quando somente leitura.",
       "exemplos": [
         "bug intermitente sem causa conhecida",
         "mude a autenticação",
-        "migre o banco de dados"
+        "migre o banco de dados",
+        "analise a arquitetura e proponha melhorias",
+        "organize as atividades em tasks e escreva a SPEC"
       ],
       "exclusoes": [
-        "ajustes pontuais e tarefas de rotina com escopo claro",
-        "perguntas só de leitura ou explicação, sem alterar código"
+        "ajustes pontuais em 1 arquivo com escopo claro",
+        "consultas factuais simples (ex.: localizar arquivo ou explicar uma função isolada)"
       ]
     }
   },
@@ -111,18 +158,21 @@
     "^\\s*\\[SYSTEM NOTIFICATION"
   ],
   "override_prefix": "nivel:",
-  "preview_chars": 80,
+  "preview_chars": 240,
   "project_summary": "",
   "project_summary_sources": [
-    "AGENTS.md",
-    "CLAUDE.md",
     "context/produto.md",
     "context/arquitetura.md",
     "context/stack.md",
-    "README.md"
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md"
   ],
   "project_summary_max_chars": 4000,
-  "state_project_summary_max_chars": 4000,
+  "state_project_summary_max_chars": 1200,
   "domain_summary": "",
-  "state_command": null
+  "state_command": {
+    "cmd": "node .claude/router/state-situacao.mjs",
+    "timeout_ms": 800
+  }
 }

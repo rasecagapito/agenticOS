@@ -38,9 +38,12 @@ orientativas, não probabilidades comprovadas.
    subagente indicado não existir, dizer isso ao usuário e pedir instrução.
 
 ## Controle do usuário
-- `nivel:basico|intermediario|avancado <pedido>` → força o tier (pula o classificador).
+- `nivel:basico|intermediario|avancado <pedido>` ou diretiva natural (`"usar o profundo"`, `"use o padrao para..."`) → força o tier (pula o classificador).
+- `/orquestrar` (ou `/loop profundo`) → ativa o coordenador em `profundo` (Opus) seguindo `automation/procedures/orquestrar.md` (não cai no bypass de `/`).
+- `/router-stats` → mostra diagnóstico e taxa de escalonamento/override a partir de `.claude/router/decisions.jsonl`.
+- `/router-update [--aplicar-recomendados]` → atualiza código e opcionalmente aplica os defaults v2.2 do roteador.
 - `!` no início → modo bash do Claude Code (não chega ao modelo).
-- `/comando` → comandos passam sem roteamento.
+- Outros `/comando` → comandos passam sem roteamento.
 
 ## Registro
 Hook grava cada decisão em `.claude/router/decisions.jsonl` (horário, prévia + hash do pedido,

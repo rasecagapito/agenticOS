@@ -438,7 +438,7 @@ test('v1.7 state estruturado: pedido, anterior, dominio, projeto, situacao', () 
   const c = { ...tpl, project_summary: 'x'.repeat(5000), domain_summary: 'Cargas de dados no ERP.' };
   const st = buildState(c, 'p', { subagente: 'padrao' }, { etapa: 'teste' });
   assert.deepEqual(Object.keys(st), ['pedido', 'anterior', 'dominio', 'projeto', 'situacao']);
-  assert.equal(st.projeto.length, 4000);
+  assert.equal(st.projeto.length, 1200);
   assert.equal(buildState({ ...c, state_project_summary_max_chars: 100 }, 'p').projeto.length, 100);
   assert.ok(!('projeto' in buildState({ ...c, state_project_summary_max_chars: 0 }, 'p'))); // 0 = não envia
   assert.ok(!('dominio' in buildState({ ...c, domain_summary: '' }, 'p')));

@@ -91,6 +91,7 @@ export function previousDecision(sessao, file = LOG_FILE) {
     if (e.tipo === 'decisao' && e.sessao === sessao && e.origem !== 'envelope') {
       const a = { subagente: escalado || e.subagente };
       if (e.preview) a.pedido = e.preview;
+      if (escalado) a.escalado = true;
       return a;
     }
   }
@@ -118,6 +119,16 @@ export function summaryMaxChars(cfg) {
   return typeof v === 'number' && v >= 0 ? v : 4000;
 }
 
+// Remove comentários HTML, bloco gerido do roteador e linhas repetitivas de tabelas de comandos.
+export function stripBoilerplate(txt) {
+  return String(txt || '')
+    .replace(/<!--\s*agentic-os:router:start[\s\S]*?agentic-os:router:end\s*-->/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^\|\s*\/[a-z0-9_-]+(?:\s+[^|]*)?\|.*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 // Resumo do projeto: config.project_summary, senão monta a partir do cérebro do próprio projeto.
 export function projectSummary(cfg, max = summaryMaxChars(cfg) || 4000) {
   if (cfg.project_summary) return cfg.project_summary.slice(0, max);
@@ -126,11 +137,7 @@ export function projectSummary(cfg, max = summaryMaxChars(cfg) || 4000) {
   for (const rel of cfg.project_summary_sources || []) {
     if (used >= max) break;
     try {
-      const txt = fs
-        .readFileSync(path.join(PROJECT_DIR, rel), 'utf8')
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
+      const txt = stripBoilerplate(fs.readFileSync(path.join(PROJECT_DIR, rel), 'utf8'));
       if (!txt) continue;
       const chunk = `# ${rel}\n${txt}`.slice(0, Math.max(0, max - used));
       parts.push(chunk);
