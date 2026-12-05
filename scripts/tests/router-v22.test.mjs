@@ -20,6 +20,7 @@ const { previousDecision, projectSummary, stripBoilerplate } = await import(
 );
 const { collectSituacao } = await import(pathToFileURL(path.join(ROUTER, 'state-situacao.mjs')).href);
 const { analyzeLog, formatStats } = await import(pathToFileURL(path.join(ROUTER, 'stats.mjs')).href);
+const { segment } = await import(pathToFileURL(path.join(ROUTER, 'statusline.mjs')).href);
 const orq = await import(pathToFileURL(path.join(ROUTER, 'orquestrar-estado.mjs')).href);
 const { evaluateOffline } = await import(pathToFileURL(path.join(REPO, 'scripts', 'eval-jev.mjs')).href);
 
@@ -170,6 +171,7 @@ test('decide & route: /orquestrar, /loop profundo e override natural', async (t)
   const dOrq = decide(tpl, null, { orquestrar: true });
   assert.equal(dOrq.subagente, 'profundo');
   assert.equal(dOrq.origem, 'orquestrar');
+  assert.equal(segment({ origem: 'orquestrar', subagente: 'profundo', modelo: 'Opus' }), 'roteador: orquestrar → profundo (Opus)');
 
   // e2e: /orquestrar e /loop profundo não caem no bypass nem chamam Jev
   const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'roteador-orq-'));
