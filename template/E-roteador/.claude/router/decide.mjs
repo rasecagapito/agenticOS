@@ -57,9 +57,9 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
   return null;
 }
 
-// Reconhece comando /orquestrar ou /loop profundo (sempre vai para profundo/Opus).
+// Reconhece comando /orquestrar, /agentic-os:orquestrar ou /loop profundo (sempre vai para profundo/Opus).
 export function isOrquestrarCommand(prompt) {
-  return /^\s*\/(?:orquestrar|loop\s+profundo)\b/i.test(String(prompt || ''));
+  return /^\s*\/(?:(?:agentic-os:)?orquestrar|loop\s+profundo)\b/i.test(String(prompt || ''));
 }
 
 // Mensagens que o próprio Claude Code injeta como prompt (ex.: aviso de subagente em segundo

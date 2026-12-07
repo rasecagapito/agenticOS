@@ -107,7 +107,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
 <div class="layout">
 <nav class="toc" aria-label="Sumário">
   <div class="brand">Agentic OS</div>
-  <div class="ver">Guia completo · v2.2.0</div>
+  <div class="ver">Guia completo · v2.2.1</div>
   <div class="links">
     <div class="grp">Entender</div>
     <a href="#oque">1. O que é</a>
@@ -137,7 +137,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
   <p class="lead">Um jeito de organizar os arquivos do seu projeto para que a IA (Claude, Codex, Gemini…) lembre o que já foi feito, siga regras, trabalhe com especialistas e use o modelo certo para cada tarefa.</p>
   <div class="pills">
     <span class="pill">Plugin para Claude Code e Codex</span>
-    <span class="pill">Versão 2.2.0</span>
+    <span class="pill">Versão 2.2.1</span>
     <span class="pill">Funciona em qualquer projeto</span>
     <span class="pill">Tudo opcional e por camadas</span>
   </div>
@@ -498,6 +498,7 @@ claude plugin update agentic-os@agentic-os</code></pre>
   <h3>Histórico recente</h3>
   <div class="tablewrap"><table>
     <tr><th>Versão</th><th>Principal novidade</th></tr>
+    <tr><td>2.2.1</td><td>Comandos globais na raiz do plugin (<code>/agentic-os:orquestrar</code>, <code>/agentic-os:router-install</code> e <code>/agentic-os:router-stats</code>) descobertos automaticamente pelo Claude Code em qualquer projeto após <code>claude plugin update</code>; reconhecimento de <code>/agentic-os:orquestrar</code> no roteador e estado CLI gravado sempre no projeto atual.</td></tr>
     <tr><td>2.2.0</td><td>Comando <code>/orquestrar</code> (loop coordenado em <code>profundo</code>/Opus com delegação paralela para <code>rapido</code>/<code>padrao</code>, validação por critérios e relatório de hora em hora) e 7 melhorias no roteador Jev (3 perguntas <code>noul</code> paralelas, critérios somente leitura corrigidos, <code>state-situacao.mjs</code>, <code>state</code> enxuto, override natural, retry transitório, <code>/router-stats</code> e <code>/router-update --aplicar-recomendados</code>).</td></tr>
     <tr><td>2.1.0</td><td>Governança Chat-First destravada (<code>modo_aprovacao: "chat"</code> padrão): aprovação 100% pelo chat, o agente executa PR + registra frase literal + faz merge + conclui o cartão sem exigir 2ª conta no GitHub; novo procedimento <code>git-pr-merge.md</code>; Supervisor/HOM/PRD opt-in; <code>/governanca-update --modo-chat --aplicar</code>.</td></tr>
     <tr><td>2.0.0</td><td>PRD (<code>/cartao prd</code>), execução autônoma em lote (<code>/cartao tocar</code>), controle de Sprints (<code>/sprint</code>), Motor de Paridade (<code>/paridade</code> + B5), controle de versões (<code>/versao</code>), <code>/governanca-update</code>, JWT do App via stdin HTTP, <code>emit-rules.mjs</code> para Windows, painel <code>1.3.0</code>.</td></tr>

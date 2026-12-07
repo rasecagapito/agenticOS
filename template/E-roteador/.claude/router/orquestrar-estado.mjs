@@ -293,7 +293,7 @@ export function encerrar(file = DEFAULT_STATE_FILE) {
 
 function parseCli(argv) {
   const args = [...argv];
-  let file = DEFAULT_STATE_FILE;
+  let file = path.resolve(process.cwd(), '.agentic-os', 'orquestracao.json');
   const out = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--file' && args[i + 1]) {

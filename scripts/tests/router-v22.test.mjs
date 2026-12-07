@@ -153,10 +153,17 @@ test('orquestrar-estado: ciclo completo, idempotência, paralelismo, falhas, rel
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('decide & route: /orquestrar, /loop profundo e override natural', async (t) => {
+test('decide & route: /orquestrar, /agentic-os:orquestrar, /loop profundo e override natural', async (t) => {
   assert.equal(isOrquestrarCommand('/orquestrar crie o módulo X'), true);
+  assert.equal(isOrquestrarCommand('/agentic-os:orquestrar crie o módulo X'), true);
   assert.equal(isOrquestrarCommand('  /loop profundo Atue como coordenador'), true);
   assert.equal(isOrquestrarCommand('/status'), false);
+
+  for (const cmdFile of ['orquestrar.md', 'router-install.md', 'router-stats.md']) {
+    const abs = path.join(REPO, 'commands', cmdFile);
+    assert.ok(fs.existsSync(abs), `Faltou comando raiz do plugin: ${cmdFile}`);
+    assert.match(fs.readFileSync(abs, 'utf8'), /^---\r?\ndescription:\s+.+/);
+  }
 
   assert.deepEqual(parseOverride('mostre as decisões usar o profundo', tpl.tiers), {
     tierIndex: 2,
