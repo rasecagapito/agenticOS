@@ -30,6 +30,7 @@ const PRICES: Array<[RegExp, Price]> = [
   [/sonnet/, { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 }],
   [/opus-5-5/, OPUS],
   [/opus/, { input: 5, output: 25, cacheWrite: 6.25, cacheRead: 0.5 }],
+  [/fable-5-2/, { input: 8, output: 40, cacheWrite: 10, cacheRead: 0.2 }],
   [/fable|mythos/, { input: 10, output: 50, cacheWrite: 12.5, cacheRead: 1 }],
 ]
 // Jev: ~1.500 tokens de entrada por decisão × US$0,042/Mtok (saída gratuita).
@@ -111,6 +112,7 @@ export function segmento(e: Decisao | undefined): string {
   if (e.origem === 'fallback') return `erro → ${alvo}`
   if (e.origem?.startsWith('regra:')) return `${e.origem} → ${alvo}`
   if (e.origem === 'continuacao') return `continua → ${alvo}`
+  if (e.origem === 'orquestrar') return `orquestrar → ${alvo}`
   const conf = e.confianca == null ? '?' : e.confianca.toFixed(2)
   if (e.escolha_jev) return `jev ${conf} → ${alvo}`
   return `${e.nivel}, ${conf} → ${alvo}`

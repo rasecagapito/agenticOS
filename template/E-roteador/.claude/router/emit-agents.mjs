@@ -6,12 +6,14 @@ import path from 'node:path';
 import { loadConfig, ROUTER_DIR } from './lib.mjs';
 
 export function render(tier, body) {
+  const effortDesc = tier.effort ? ` · effort ${tier.effort}` : '';
   return [
     '---',
     `name: ${tier.agent}`,
-    `description: Executor do roteador de modelos — nível ${tier.id} (${tier.model_label}). ` +
+    `description: Executor do roteador de modelos — nível ${tier.id} (${tier.model_label}${effortDesc}). ` +
       `Use quando o bloco ROTEADOR indicar subagent_type="${tier.agent}" ou ao escalonar para este nível.`,
     `model: ${tier.model}`,
+    ...(tier.effort ? [`effort: ${tier.effort}`] : []),
     '---',
     '<!-- GERADO por .claude/router/emit-agents.mjs a partir de agent-body.md. Não editar à mão. -->',
     '',

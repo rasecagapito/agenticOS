@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { atualizarSpecNoDisco } from './spec-engine.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_STATE_FILE = path.resolve(SCRIPT_DIR, '..', '..', '.agentic-os', 'orquestracao.json');
@@ -40,7 +41,19 @@ function normArquivos(list) {
   return list.map((a) => String(a || '').replace(/\\/g, '/').trim()).filter(Boolean);
 }
 
-export function iniciar(file = DEFAULT_STATE_FILE, { objetivo = '', cron_id = null } = {}) {
+export function iniciar(
+  file = DEFAULT_STATE_FILE,
+  {
+    objetivo = '',
+    cron_id = null,
+    spec_arquivo = null,
+    modo_validacao = null,
+    github_habilitado = null,
+    card_id = null,
+    branch = null,
+    claude_max = false,
+  } = {},
+) {
   const agora = new Date().toISOString();
   const state = {
     ativo: true,
@@ -48,10 +61,35 @@ export function iniciar(file = DEFAULT_STATE_FILE, { objetivo = '', cron_id = nu
     ultima_atualizacao_ts: agora,
     objetivo: String(objetivo || ''),
     cron_id: cron_id || null,
+    spec_arquivo: spec_arquivo || null,
+    modo_validacao: modo_validacao || (spec_arquivo ? 'final_spec' : 'por_task'),
+    github_habilitado: github_habilitado === null ? null : Boolean(github_habilitado),
+    card_id: card_id ?? null,
+    branch: branch || null,
+    claude_max: Boolean(claude_max),
     tasks: [],
   };
   saveState(file, state);
   return state;
+}
+
+function sincronizarSpec(file, state, { statusOverride = null } = {}) {
+  if (!state?.spec_arquivo) return;
+  const dir = path.dirname(file);
+  const root = path.basename(dir) === '.agentic-os' ? path.resolve(dir, '..') : process.cwd();
+  const absSpec = path.isAbsolute(state.spec_arquivo) ? state.spec_arquivo : path.resolve(root, state.spec_arquivo);
+  if (!fs.existsSync(absSpec)) return;
+  const tasksOkIds = (state.tasks || [])
+    .filter((t) => t.etapa === 'aguardando_validacao' || t.etapa === 'aprovada')
+    .map((t) => t.id);
+  const todasTestadas = (state.tasks || []).length > 0 && tasksOkIds.length === state.tasks.length;
+  const status = statusOverride || (todasTestadas ? 'aguardando_validacao' : 'em_andamento');
+  atualizarSpecNoDisco(absSpec, {
+    status,
+    ...(state.card_id !== undefined ? { card_id: state.card_id } : {}),
+    ...(state.branch !== undefined ? { branch: state.branch } : {}),
+    tasksOkIds,
+  });
 }
 
 export function adicionarTask(file = DEFAULT_STATE_FILE, task = {}) {
@@ -128,19 +166,27 @@ export function atualizarTask(file = DEFAULT_STATE_FILE, id, patch = {}) {
     task.tentativas += 1;
     task.ultima_falha = patch.falha.trim();
     const limite = task.tentativas >= task.max_tentativas;
-    if (limite) {
+    if (limite && state.claude_max && task.responsavel !== 'arquiteto') {
+      // Resgate automático pelo Fable 5.2 (1 tentativa final acima do Opus) antes de declarar bloqueio.
+      task.responsavel = 'arquiteto';
+      task.max_tentativas += 1;
+      task.etapa = 'pendente';
+      resExtra = { devolver: true, escalado_arquiteto: true, limite_atingido: false };
+    } else if (limite) {
       task.etapa = 'bloqueada';
       if (!task.bloqueio) {
         task.bloqueio = `Limite de ${task.max_tentativas} tentativas atingido: ${task.ultima_falha}`;
       }
+      resExtra = { devolver: false, limite_atingido: true };
     } else {
       task.etapa = 'pendente';
+      resExtra = { devolver: true, limite_atingido: false };
     }
-    resExtra = { devolver: !limite, limite_atingido: limite };
   }
 
   state.ultima_atualizacao_ts = new Date().toISOString();
   saveState(file, state);
+  sincronizarSpec(file, state);
   return { task, ...resExtra };
 }
 
@@ -217,6 +263,7 @@ export function calcularProgresso(estado) {
     }));
 
   const aprovadas_usuario = tasks.filter((t) => t.aprovada_usuario || t.etapa === 'aprovada').length;
+  const pronto_para_validacao_final = total > 0 && testadas_validadas === total && bloqueadas.length === 0;
   const pronto_para_encerrar = total > 0 && aprovadas_usuario === total;
 
   return {
@@ -227,6 +274,7 @@ export function calcularProgresso(estado) {
     bloqueadas,
     aguardando_validacao,
     aprovadas_usuario,
+    pronto_para_validacao_final,
     pronto_para_encerrar,
   };
 }
@@ -235,9 +283,15 @@ export function formatarRelatorio(estado, agora = new Date()) {
   const dt = agora instanceof Date ? agora : new Date(agora);
   const hhmm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   const p = calcularProgresso(estado);
+  const modo = estado.github_habilitado
+    ? `GitHub${estado.card_id ? ` (Cartão #${estado.card_id})` : ''}`
+    : estado.github_habilitado === false
+      ? 'Local (sem GitHub)'
+      : null;
   const linhas = [
     `Status /orquestrar — ${hhmm} (${dt.toISOString()})`,
     estado.objetivo ? `Objetivo: ${estado.objetivo}` : null,
+    estado.spec_arquivo ? `SPEC: ${estado.spec_arquivo}${modo ? ` | Modo: ${modo}` : ''}${estado.branch ? ` | Branch: ${estado.branch}` : ''}` : null,
     '',
     `Progresso geral: ${p.testadas_validadas} de ${p.total} tasks testadas e validadas (${p.percentual_geral}%).`,
     '',
@@ -270,6 +324,9 @@ export function formatarRelatorio(estado, agora = new Date()) {
   }
 
   linhas.push(`- Aprovadas por você: ${p.aprovadas_usuario} de ${p.total}.`);
+  if (p.pronto_para_validacao_final && estado.modo_validacao === 'final_spec' && !p.pronto_para_encerrar) {
+    linhas.push('- Validação final: 100% da SPEC testada — aguardando sua validação antes de subir na main.');
+  }
 
   if (estado.ultima_atualizacao_ts) {
     const diffMs = dt.getTime() - new Date(estado.ultima_atualizacao_ts).getTime();
@@ -288,6 +345,7 @@ export function encerrar(file = DEFAULT_STATE_FILE) {
   state.encerrado_ts = agora;
   state.ultima_atualizacao_ts = agora;
   saveState(file, state);
+  sincronizarSpec(file, state, { statusOverride: 'concluida' });
   return state;
 }
 
@@ -321,9 +379,16 @@ function runCli() {
     process.exit(1);
   }
   if (cmd === 'init') {
+    const ghFlag = getFlag('--github');
     const st = iniciar(file, {
       objetivo: getFlag('--objetivo') || '',
       cron_id: getFlag('--cron-id') || null,
+      spec_arquivo: getFlag('--spec') || null,
+      modo_validacao: getFlag('--modo-validacao') || null,
+      github_habilitado: ghFlag == null ? null : ghFlag === 'true',
+      card_id: getFlag('--card-id') ? Number(getFlag('--card-id')) : null,
+      branch: getFlag('--branch') || null,
+      claude_max: out.includes('--claude-max') || getFlag('--claude-max') === 'true',
     });
     console.log(JSON.stringify(st, null, 2));
     return;

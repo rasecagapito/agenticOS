@@ -12,23 +12,28 @@ export function baseIndex(tiers, nivel) {
   return i === -1 ? tiers.length - 1 : i; // classe desconhecida → mais forte
 }
 
-// Índice de um tier por id ou agente (-1 se não existir).
+// Índice de um tier por id, agente ou aliases (-1 se não existir).
 export function tierIndex(tiers, ref) {
   if (ref == null) return -1;
   const r = strip(String(ref));
-  return tiers.findIndex((t) => strip(t.id) === r || strip(t.agent) === r);
+  return tiers.findIndex(
+    (t) =>
+      strip(t.id) === r ||
+      strip(t.agent) === r ||
+      (Array.isArray(t.aliases) && t.aliases.some((a) => strip(String(a)) === r)),
+  );
 }
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Override explícito do usuário: "nivel:avancado <pedido>" ou diretiva natural ("usar o profundo", "use o padrao...").
+// Override explícito do usuário: "nivel:avancado <pedido>" ou diretiva natural ("usar o profundo", "use o arquiteto...").
 // Retorna { tierIndex, prompt } ou null.
 export function parseOverride(prompt, tiers, prefix = 'nivel:') {
   const nfc = String(prompt || '').trimStart().normalize('NFC');
   const stripped = strip(nfc);
   const m = stripped.match(new RegExp('^' + escRe(strip(prefix)) + '([a-z]+)\\b'));
   if (m) {
-    const i = tiers.findIndex((t) => strip(t.id) === m[1] || strip(t.agent) === m[1]);
+    const i = tierIndex(tiers, m[1]);
     if (i !== -1) {
       const rest = nfc.slice(m[0].length).trimStart();
       return { tierIndex: i, prompt: rest };
@@ -57,9 +62,20 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
   return null;
 }
 
-// Reconhece comando /orquestrar, /agentic-os:orquestrar ou /loop profundo (sempre vai para profundo/Opus).
+// Reconhece comando /orquestrar, /agentic-os:orquestrar ou /loop <profundo|arquiteto|fable>.
 export function isOrquestrarCommand(prompt) {
-  return /^\s*\/(?:(?:agentic-os:)?orquestrar|loop\s+profundo)\b/i.test(String(prompt || ''));
+  return /^\s*\/(?:(?:agentic-os:)?orquestrar|loop\s+(?:profundo|arquiteto|fable))\b/i.test(String(prompt || ''));
+}
+
+// Determina o tier coordenador de /orquestrar: padrão é "profundo" (Opus) para proteger cota do Fable;
+// só sobe para "arquiteto" se o usuário pedir explicitamente no comando e o tier existir.
+export function orquestrarTarget(prompt, tiers) {
+  if (/^\s*\/(?:(?:agentic-os:)?orquestrar|loop)\s+(?:arquiteto|fable)\b/i.test(String(prompt || ''))) {
+    const arqIdx = tierIndex(tiers, 'arquiteto');
+    if (arqIdx !== -1) return arqIdx;
+  }
+  const profIdx = tierIndex(tiers, 'profundo');
+  return profIdx !== -1 ? profIdx : Math.max(0, tiers.length - 1);
 }
 
 // Mensagens que o próprio Claude Code injeta como prompt (ex.: aviso de subagente em segundo
@@ -204,8 +220,12 @@ function applyEscalateOn(cfg, i, extras, fmt, trail) {
 // Decide o tier. classification | null (falha):
 //  - modo "jev":    { escolha, confianca, probabilidades?, risco, extras? } → policy (confianca|probabilidades).
 //  - modo "regras": { nivel, confianca, risco, extras? } → classe define o tier; risco e confiança sobem.
-// opts: { override: tierIndex, orquestrar: boolean, regra: {tierIndex, nome}, continuacao: {tierIndex}, erro }
-export function decide(cfg, classification, { override = null, orquestrar = false, regra = null, continuacao = null, erro = null } = {}) {
+// opts: { override: tierIndex, orquestrar: boolean, orquestrarTierIndex: number|null, regra: {tierIndex, nome}, continuacao: {tierIndex}, erro }
+export function decide(
+  cfg,
+  classification,
+  { override = null, orquestrar = false, orquestrarTierIndex = null, regra = null, continuacao = null, erro = null } = {},
+) {
   const { tiers, thresholds } = cfg;
   const top = tiers.length - 1;
   const fmt = (n) => (n == null ? '?' : n.toFixed(2).replace(/^0/, ''));
@@ -214,7 +234,14 @@ export function decide(cfg, classification, { override = null, orquestrar = fals
     return pack(tiers[override], 'override', `override do usuario → ${tiers[override].agent}`);
   }
   if (orquestrar) {
-    return pack(tiers[top], 'orquestrar', `comando /orquestrar → ${tiers[top].agent}`);
+    const profIdx = tierIndex(tiers, 'profundo');
+    const idx =
+      orquestrarTierIndex != null && orquestrarTierIndex >= 0 && orquestrarTierIndex < tiers.length
+        ? orquestrarTierIndex
+        : profIdx !== -1
+          ? profIdx
+          : top;
+    return pack(tiers[idx], 'orquestrar', `comando /orquestrar → ${tiers[idx].agent}`);
   }
   if (regra) {
     const t = tiers[regra.tierIndex];

@@ -17,7 +17,12 @@ const SRC = path.join(REPO, 'template', 'E-roteador');
 const args = process.argv.slice(2);
 const DRY = args.includes('--dry-run');
 const APLICAR_REC = args.includes('--aplicar-recomendados');
+const CLAUDE_MAX = args.includes('--claude-max');
+const SEM_CLAUDE_MAX = args.includes('--sem-claude-max');
 const DEST = path.resolve(args.find((a) => !a.startsWith('--')) || process.cwd());
+const { aplicarPerfilClaudeMax, removerPerfilClaudeMax } = await import(
+  new URL('./claude-max.mjs', new URL('../template/E-roteador/.claude/router/', import.meta.url)).href
+);
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const START = '<!-- agentic-os:router:start';
 const END = '<!-- agentic-os:router:end -->';
@@ -75,6 +80,7 @@ copy(path.join('automation', 'procedures', 'orquestrar.md'));
 copy(path.join('.claude', 'commands', 'router-update.md'));
 copy(path.join('.claude', 'commands', 'router-stats.md'));
 copy(path.join('.claude', 'commands', 'orquestrar.md'));
+copy(path.join('.claude', 'commands', 'spec.md'));
 write(path.join('.claude', 'router', 'VERSION'), VERSION + '\n');
 
 // 2. config.json: preserva o local, só acrescenta chaves novas do template
@@ -120,7 +126,21 @@ if (localCfg && APLICAR_REC) {
     retries: tplCfg.classifier?.retries ?? 1,
     retry_delay_ms: tplCfg.classifier?.retry_delay_ms ?? 250,
   };
-  note('config.json: recomendados v2.2 aplicados (critérios, noul paralelos, rules, state_command, retries)');
+  if (tplCfg.tiers) {
+    const porAgente = new Map(tplCfg.tiers.map((t) => [t.agent, t]));
+    merged.tiers = (merged.tiers || tplCfg.tiers).map((t) => {
+      const ref = porAgente.get(t.agent);
+      return ref ? { ...t, model_label: ref.model_label, effort: t.effort ?? ref.effort } : t;
+    });
+  }
+  note('config.json: recomendados v2.2+ aplicados (critérios, noul paralelos, rules, state_command, retries, effort)');
+}
+if (SEM_CLAUDE_MAX) {
+  merged = removerPerfilClaudeMax(merged);
+  note('config.json: perfil Claude Max desativado (3 tiers padrão)');
+} else if (CLAUDE_MAX || (APLICAR_REC && merged.plan_tier === 'max')) {
+  merged = aplicarPerfilClaudeMax(merged);
+  if (CLAUDE_MAX) note('config.json: perfil Claude Max ativado (4º tier arquiteto / Fable 5.2)');
 }
 if (!localCfg && (!merged.domain_summary || !String(merged.domain_summary).trim())) {
   for (const rel of ['context/produto.md', 'context/stack.md']) {
@@ -154,7 +174,11 @@ if (!DRY) {
     console.error(r.stderr || r.stdout);
     process.exit(1);
   }
-  note(`agentes: ${merged.tiers.map((t) => `${t.agent}(${t.model})`).join(', ')}`);
+  note(`agentes: ${merged.tiers.map((t) => `${t.agent}(${t.model}${t.effort ? `:${t.effort}` : ''})`).join(', ')}`);
+  const arqMd = path.join(DEST, '.claude', 'agents', 'arquiteto.md');
+  if (!merged.tiers.some((t) => t.agent === 'arquiteto') && fs.existsSync(arqMd)) {
+    fs.rmSync(arqMd, { force: true });
+  }
 } else note(`agentes (dry-run): ${merged.tiers.map((t) => t.agent).join(', ')}`);
 
 // 4. settings.json (compartilhado): sessão principal em haiku + hook UserPromptSubmit

@@ -345,7 +345,7 @@ test('stats.mjs, install-router --aplicar-recomendados e eval-jev --offline', ()
     { encoding: 'utf8' },
   );
   assert.equal(inst.status, 0, inst.stderr);
-  assert.match(inst.stdout, /recomendados v2\.2 aplicados/);
+  assert.match(inst.stdout, /recomendados v2\.2\+? aplicados/);
   const updated = JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'router', 'config.json'), 'utf8'));
   assert.equal(updated.domain_summary, 'Meu domínio customizado.');
   assert.equal(updated.fallback_sem_chave, 'intermediario');

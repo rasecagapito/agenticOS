@@ -53,6 +53,7 @@ export function fichaPadrao(parcial = {}) {
     modo_aprovacao: modoAprovacao,
     aprovacao_pelo_chat: aprovacaoChat,
     supervisor_obrigatorio: false,
+    github_habilitado: true,
     ...parcial,
   };
 }
@@ -95,6 +96,8 @@ export function validarFicha(f) {
   if (f?.aprovacao_pelo_chat !== undefined && typeof f.aprovacao_pelo_chat !== 'boolean') erros.push('aprovacao_pelo_chat deve ser true ou false');
   if (f?.supervisor_obrigatorio !== undefined && typeof f.supervisor_obrigatorio !== 'boolean')
     erros.push('supervisor_obrigatorio deve ser true ou false');
+  if (f?.github_habilitado !== undefined && typeof f.github_habilitado !== 'boolean')
+    erros.push('github_habilitado deve ser true ou false');
   const s = chavesSecretas(f);
   if (s.length) erros.push(`a ficha não pode guardar segredo: ${s.join(', ')}`);
   return erros;
@@ -125,4 +128,16 @@ export function gravarFicha(cwd, f, arq = ARQ_FICHA) {
   const p = path.resolve(cwd, arq);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, JSON.stringify(f, null, 2) + '\n');
+}
+
+// true somente se a ficha existir, for legível e github_habilitado !== false.
+export function githubAtivo(cwd, arq = ARQ_FICHA) {
+  const p = path.resolve(cwd, arq);
+  if (!fs.existsSync(p)) return false;
+  try {
+    const f = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Boolean(f && typeof f === 'object' && f.github_habilitado !== false);
+  } catch {
+    return false;
+  }
 }

@@ -1,20 +1,18 @@
 ---
-description: Orquestra o projeto em loop contínuo (coordenador profundo/Opus delegando em paralelo para rapido/padrao, testando critérios de aceite e publicando status de hora em hora). Uso: /agentic-os:orquestrar [escopo/instruções] | status | encerrar
+description: Orquestra SPEC (pasta specs/) ou escopo em loop contínuo (coordenador profundo/Opus delegando em paralelo para rapido/padrao, auto-resgate Fable 5.2 no Claude Max, parada única pré-main e status horário). Uso: /agentic-os:orquestrar [spec specs/001.md | escopo] [--sem-github | --com-github] | status | encerrar
 ---
-Atue como coordenador do projeto em **`profundo` (Opus)** com os argumentos: `$ARGUMENTS`.
+Atue como coordenador do projeto em **`profundo` (Opus)** (ou **`arquiteto` / Fable 5.2** apenas se pedido no argumento ou em resgate automático de falha) com os argumentos: `$ARGUMENTS`.
 
 Se existir `automation/procedures/orquestrar.md` neste projeto, siga-o; caso contrário, siga `${CLAUDE_PLUGIN_ROOT}/template/E-roteador/automation/procedures/orquestrar.md`.
 
-## Motor de estado (sempre grava no projeto atual)
-- Se existir `.claude/router/orquestrar-estado.mjs` no projeto, use-o: `node .claude/router/orquestrar-estado.mjs ...`
-- Caso contrário, use diretamente o do plugin (grava em `.agentic-os/orquestracao.json` do diretório atual):
-  `node "${CLAUDE_PLUGIN_ROOT}/template/E-roteador/.claude/router/orquestrar-estado.mjs" ...`
+## Motores locais (sempre gravam no projeto atual)
+- Estado do loop: `.claude/router/orquestrar-estado.mjs` (ou `"${CLAUDE_PLUGIN_ROOT}/template/E-roteador/.claude/router/orquestrar-estado.mjs"`)
+- SPECs (`specs/`): `.claude/router/spec-engine.mjs` (ou `"${CLAUDE_PLUGIN_ROOT}/template/E-roteador/.claude/router/spec-engine.mjs"`)
 
-## Ciclo resumido (6 passos + status de hora em hora)
-1. **Revisar escopo e criar só o que falta:** inicializar estado (`init --objetivo "..."`) e cadastrar apenas as tasks pendentes (`add --json '{...}'`) com `id`, `titulo`, `responsavel` (`rapido`|`padrao`|`profundo`), `resultado_esperado`, `dependencias`, `criterios` e `arquivos_alvo`.
-2. **Delegar em paralelo:** tasks simples para **`rapido`** (Haiku) e análise/integração para **`padrao`** (Sonnet), usando `next` para rodar em paralelo apenas tasks com dependências satisfeitas e `arquivos_alvo` disjuntos.
-3. **Retorno com instruções de teste:** o agente responsável devolve o resultado junto com `como_testar` e `criterios_atendidos`.
-4. **Validação pelo `profundo`:** testar contra cada critério de aceite; em falha, devolver com descrição objetiva (`update <id> --json '{"falha":"..."}'`, máx. 3 tentativas — no limite, assumir direto ou bloquear).
-5. **Entrega ao usuário sem travar o restante:** assim que passar nos testes, notificar imediatamente com resumo + como conferir (`aguardando_validacao`). Se pedir ajustes, reabrir e repetir. Enquanto aguarda retorno, avançar nas tasks independentes.
-6. **Encerramento:** encerrar (`encerrar` + `CronDelete`) só quando 100% estiver entregue, os testes integrados passarem e o usuário der aprovação final.
-- **Relatório a cada 60 min (`CronCreate`):** rodar `relatorio` e publicar na conversa (progresso geral `X de Y (%)`, progresso por atividade com `%` de critérios, bloqueios, entregas aguardando validação e total aprovado) **mesmo sem avanço na última hora**.
+## Regras essenciais do loop contínuo SDD
+1. Se houver SPEC em `specs/`, carregue com `spec-engine.mjs load <arquivo> [--sem-github | --com-github]` (ou crie uma SPEC enxuta primeiro se não existir). Todas as tasks aprovadas nos testes atualizam `- [x]` e `Status` direto no arquivo em `specs/`.
+2. **GitHub opcional:** se `.agentic-os/governanca.json` estiver ativo (`github_habilitado !== false` e sem `--sem-github`), crie **1 único cartão** (`card-create --spec <arquivo>`) e conduza tudo em uma única atividade/branch (`card-start` → commits → `card-pr`). Sem GitHub, trabalhe em branch local `feat/<id>-<slug>`.
+3. Delegue em paralelo com `next` (`rapido` Haiku 5.5 xhigh, `padrao` Sonnet 5 high, `profundo` Opus 5.5 high) apenas em `arquivos_alvo` disjuntos.
+4. Valide critério por critério no coordenador (máx. 3 tentativas; no Claude Max, escalona automaticamente para `arquiteto`/Fable 5.2 antes de bloquear).
+5. **Execução contínua sem micro-paradas:** não pare entre tasks; entregue **1 única vez quando 100% da SPEC estiver pronta e testada** para validação final antes de subir na `main` (e agende `CronCreate` de 60 em 60 min apenas como relatório informativo).
+6. Após aprovação explícita no chat, integre na `main` (`card-merge --frase "..."` se GitHub ativo) e rode `encerrar` + `CronDelete`.

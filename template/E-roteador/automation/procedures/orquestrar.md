@@ -1,65 +1,61 @@
-# Procedimento: orquestrar (loop coordenado do projeto)
+# Procedimento: orquestrar (loop contínuo Spec-Driven Development)
 
-> Fonte única, provider-neutra. Conduz o projeto do início à aprovação final combinando planejamento
-> e validação em **`profundo` (Opus)** com execução paralela em **`rapido` (Haiku)** e **`padrao` (Sonnet)**.
+> Fonte única, provider-neutra. Conduz uma SPEC (pasta `specs/`) ou escopo completo do início ao fim
+> combinando coordenação em **`profundo` (Opus 5.5)** — ou **`arquiteto` (Fable 5.2)** em última instância
+> no perfil Claude Max — com execução paralela em **`rapido` (Haiku 5.5)** e **`padrao` (Sonnet 5)**.
 
-## Regra de modelo e papel
-- O coordenador é **sempre `profundo` (Opus)** — nunca executar coordenação ou validação na recepção (Haiku).
-- No Claude Code, se a recepção receber `/orquestrar` (ou `/loop profundo`), ela delega imediatamente ao
-  `subagent_type="profundo"`, ou atua em dupla com ele: `profundo` planeja, testa e emite relatórios enquanto
-  os executores `rapido` e `padrao` rodam tarefas independentes em paralelo via ferramenta `Agent`
-  (usando subagentes aninhados quando disponíveis ou devolvendo o lote para a recepção disparar em paralelo).
-- Estado persistido em `.agentic-os/orquestracao.json`, gerido via `node .claude/router/orquestrar-estado.mjs`.
+## Regra de modelo, cota e papel
+- O coordenador padrão é **`profundo` (Opus 5.5)** — nunca executar coordenação na recepção (Haiku) e nunca
+  queimar cota do **`arquiteto` (Fable 5.2)** com coordenação rotineira, salvo pedido explícito (`/orquestrar arquiteto`)
+  ou resgate automático quando uma task crítica exceder `max_tentativas` no perfil `--claude-max`.
+- Estado persistido em `.agentic-os/orquestracao.json`, gerido via `node .claude/router/orquestrar-estado.mjs`
+  (ou via `${CLAUDE_PLUGIN_ROOT}/template/E-roteador/.claude/router/orquestrar-estado.mjs`).
+- Quando houver SPEC (`specs/<arquivo>.md`), toda task concluída ou encerrada **sincroniza `[x]` e metadados
+  diretamente no arquivo da pasta `specs/`** automaticamente via `spec-engine.mjs`.
 
 ## Subcomandos
-- `/orquestrar [escopo/instruções]` — inicia ou retoma o loop de coordenação.
+- `/orquestrar [spec <specs/arquivo.md> | escopo] [--sem-github | --com-github]` — inicia ou retoma o loop contínuo.
 - `/orquestrar status` — roda `node .claude/router/orquestrar-estado.mjs relatorio` e exibe o progresso.
-- `/orquestrar encerrar` — encerra `.agentic-os/orquestracao.json` e remove o cron horário.
+- `/orquestrar encerrar` — encerra `.agentic-os/orquestracao.json`, marca a SPEC como concluída e remove o cron horário.
 
-## Ciclo em 6 passos
+## Ciclo contínuo em 6 passos (parada única pré-`main`)
 
-1. **Planejar e registrar o mínimo necessário (`profundo`)**
-   - Revisar o escopo, cartões/SPECs existentes e `.agentic-os/orquestracao.json`. Criar apenas as tasks que faltam.
-   - Inicializar com `node .claude/router/orquestrar-estado.mjs init --objetivo "<escopo>"` (se ainda não ativo).
-   - Registrar cada task com `add --json '{...}'` incluindo obrigatoriamente: `id`, `titulo`, `responsavel`
-     (`rapido` | `padrao` | `profundo`), `resultado_esperado`, `dependencias`, `criterios`, `arquivos_alvo`.
+1. **Carregar SPEC / Planejar o mínimo necessário + Preparar GitHub (se ativo)**
+   - Se o usuário indicou uma SPEC em `specs/` (ex.: `specs/001-pagamentos.md`), rodar:
+     `node .claude/router/spec-engine.mjs load <specs/arquivo.md> [--sem-github | --com-github]`
+   - Caso não exista SPEC ainda para o pedido, criar uma SPEC enxuta via `spec-engine.mjs new` antes de começar.
+   - **GitHub opcional (`github_habilitado`):**
+     - Se `.agentic-os/governanca.json` existir com `github_habilitado !== false` (e `--sem-github` não tiver sido passado):
+       criar **1 único cartão** para a SPEC (`node .agentic-os/bin/github-setup.mjs card-create --spec <arquivo>` se ainda não tiver `#ID`) e iniciar **1 única atividade/branch** (`card-start <ID>`) executando toda a SPEC sem sub-cartões.
+     - Se `github_habilitado: false` ou sem governança GitHub: criar branch local `feat/<id>-<slug>` a partir da `main` e atualizar `Branch` na SPEC.
 
-2. **Delegar em paralelo**
-   - Tasks simples e localizadas → **`rapido`** (Haiku).
-   - Tasks que exigem análise, integração ou testes moderados → **`padrao`** (Sonnet).
-   - Consultar `node .claude/router/orquestrar-estado.mjs next` para obter apenas tasks com dependências
-     satisfeitas e **`arquivos_alvo` disjuntos** (se tocarem os mesmos arquivos, serializar ou isolar em `worktree`).
+2. **Delegar em paralelo sem conflito**
+   - Consultar `node .claude/router/orquestrar-estado.mjs next` para pegar apenas tasks com dependências satisfeitas e **`arquivos_alvo` disjuntos**.
+   - Tasks simples/mecânicas → **`rapido`** (Haiku 5.5, effort `xhigh`).
+   - Features, análises moderadas e integrações → **`padrao`** (Sonnet 5, effort `high`).
+   - Bugs difíceis/arquitetura → **`profundo`** (Opus 5.5, effort `high`).
    - Marcar cada task disparada com `etapa: "em_execucao"`.
 
 3. **Devolução pelo executor**
-   - Ao concluir, o agente responsável devolve ao coordenador o JSON padrão com `feito`, `verificacoes`,
-     `pendencias`, **`como_testar`** (instruções objetivas) e **`criterios_atendidos`**.
+   - Ao concluir, o agente devolve ao coordenador `feito`, `verificacoes`, `pendencias`, **`como_testar`** e **`criterios_atendidos`**.
 
-4. **Validação pelo coordenador (`profundo`) e guarda de retrabalho**
-   - Atualizar task para `etapa: "em_teste"` e verificar **cada critério de aceite** rodando os testes reais.
-   - **Falhou:** chamar `update <id> --json '{"falha":"<descrição objetiva do erro>"}'`, devolver ao agente
-     responsável com o problema exato e retestar após a correção.
-   - **Limite:** máx. **3 tentativas** (`max_tentativas: 3`). Atingindo o limite, o `profundo` assume a correção
-     direto ou registra o bloqueio com motivo claro em `bloqueio`.
+4. **Validação pelo coordenador e auto-resgate Fable 5.2**
+   - Atualizar para `etapa: "em_teste"` e rodar os testes reais contra os critérios da SPEC.
+   - **Falhou:** registrar `update <id> --json '{"falha":"<descrição objetiva>"}'`. Se atingir `max_tentativas` (3) em projeto com `--claude-max`, o motor **escalona automaticamente para `arquiteto` (Fable 5.2)** com +1 tentativa final de resgate antes de marcar `bloqueada`.
+   - Passou: marcar `etapa: "aguardando_validacao"` (o motor já marca `- [x]` na SPEC em `specs/`). **Não parar para perguntar ao usuário entre tasks.**
 
-5. **Entrega ao usuário e avanço contínuo**
-   - Assim que passar nos testes do `profundo`, atualizar para `etapa: "aguardando_validacao"` com
-     `resumo_entrega` e `como_testar`, e **notificar o usuário imediatamente** com o resumo e como conferir.
-   - Em projetos com cartões macro e SPECs vinculadas, consolidar a validação pela entrega completa do cartão
-     (sem interromper entre subatividades internas), salvo bloqueio.
-   - Se o usuário pedir ajustes, reabrir (`etapa: "pendente"`), ajustar e repetir o ciclo.
-   - Enquanto aguarda retorno do usuário, avançar nas demais tasks independentes.
+5. **Execução contínua até 100% + Parada única pré-`main`**
+   - Em modo `final_spec` (padrão SDD), **tocar todas as tasks até 100% da SPEC estar pronta e testada**, com suíte integrada e gate local verdes — sem interromper o usuário no meio, exceto bloqueio real intransponível.
+   - Ao atingir **100%**:
+     - Se `github_habilitado`: rodar `card-pr <ID>` (abre **1 único PR** com o resumo consolidado da SPEC e move para `Em validação`).
+     - Entregar **1 única notificação consolidada** ao usuário com resumo da SPEC, checks rodados, como conferir e `merge pendente` (aguardando validação antes de subir na `main`).
+   - Se o usuário pedir ajustes: reabrir as tasks necessárias (`etapa: "pendente"`), corrigir e revalidar.
 
-6. **Encerramento**
-   - Encerrar o loop somente quando todo o escopo estiver entregue (`aprovadas_usuario === total`), os testes
-     integrados tiverem passado e o usuário der a **aprovação final no chat**.
-   - Rodar `node .claude/router/orquestrar-estado.mjs encerrar` e cancelar o cron horário com `CronDelete`.
+6. **Aprovação no chat → `main` → Encerramento**
+   - Quando o usuário aprovar explicitamente no chat:
+     - Com GitHub: `card-merge <ID> --frase "<frase literal do usuário>"` (integra na `main`, apaga branch, fecha issue, move cartão para `Concluído`).
+     - Sem GitHub: merge fast-forward/squash na `main`, apagar branch de trabalho e atualizar `specs/`.
+   - Rodar `node .claude/router/orquestrar-estado.mjs encerrar` (marca `Status: concluida` na SPEC) e remover o cron horário (`CronDelete`).
 
-## Relatório de hora em hora (60 minutos)
-- Ao iniciar o loop, agendar um cron de sessão a cada **60 minutos** (via `CronCreate`, ex.: minuto exato do início)
-  para executar `node .claude/router/orquestrar-estado.mjs relatorio` e publicar o resultado nesta conversa.
-- Publicar o relatório **mesmo quando não houver avanço na última hora**.
-- Formato obrigatório (calculado automaticamente por `orquestrar-estado.mjs`):
-  - **Progresso geral:** `X de Y tasks testadas e validadas (Z%).`
-  - **Progresso por atividade:** para cada task em andamento, responsável, etapa atual e `A de B critérios atendidos (C%)`.
-  - **Pendências:** tasks bloqueadas e motivo, entregas aguardando validação do usuário e quantas já foram aprovadas.
+## Relatório de hora em hora (60 minutos — apenas informativo)
+- Ao iniciar o loop, agendar cron de sessão a cada **60 minutos** (`CronCreate`) rodando `node .claude/router/orquestrar-estado.mjs relatorio` e publicar na conversa mesmo se não houver avanço na última hora — sem esperar resposta do usuário para continuar executando.

@@ -26,7 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { aplicar } from './governanca/apply.mjs';
-import { cardBlock, cardInspect, cardPr, cardQueue, cardStart } from './governanca/cartao.mjs';
+import { cardBlock, cardCreateFromSpec, cardInspect, cardPr, cardQueue, cardStart } from './governanca/cartao.mjs';
 import { detect } from './governanca/detect.mjs';
 import { ErroGov } from './governanca/erros.mjs';
 import { ativarIdentidade, exigirSeparacao } from './governanca/identidade.mjs';
@@ -40,7 +40,7 @@ import { sprintApply, sprintInspect, sprintPlan } from './governanca/sprint.mjs'
 import { reviewCheck, reviewDecide, reviewRecord } from './governanca/supervisor.mjs';
 import { releaseCheck, releasePublish } from './governanca/versao.mjs';
 
-const FLAGS = ['dry-run', 'owner', 'project', 'analista', 'ficha', 'tipo', 'desc', 'parecer', 'motivo', 'resultado', 'frase', 'aprovado-por', 'commit', 'atribuicao', 'versao', 'plano', 'ids'];
+const FLAGS = ['dry-run', 'owner', 'project', 'analista', 'ficha', 'tipo', 'desc', 'parecer', 'motivo', 'resultado', 'frase', 'aprovado-por', 'commit', 'atribuicao', 'versao', 'plano', 'ids', 'spec'];
 const BOOLEANAS = {
   '--dry-run': 'dryRun',
   '--seguir': 'seguir',
@@ -123,6 +123,8 @@ function rodar(argv, cwd) {
     }
     case 'card-inspect':
       return cardInspect(cwd, comoAgente(), o._[0]);
+    case 'card-create':
+      return cardCreateFromSpec(cwd, comoAgente(), o.spec || o._[0], { tipo: o.tipo, dryRun: o.dryRun });
     case 'card-start':
       return cardStart(cwd, comoAgente(), o._[0], { tipo: o.tipo, desc: o.desc, dryRun: o.dryRun });
     case 'card-pr':
@@ -176,7 +178,7 @@ function rodar(argv, cwd) {
     default:
       throw new ErroGov(
         'PARAMETRO',
-        `Subcomando desconhecido: ${sub ?? '(nenhum)'}. Use detect | apply | card-inspect | card-start | card-pr | card-block | card-queue | review-check | review-record | review-decide | card-hom | card-sign | card-merge | card-prd | release-check | release-publish | sprint-inspect | sprint-plan | sprint-apply.`,
+        `Subcomando desconhecido: ${sub ?? '(nenhum)'}. Use detect | apply | card-inspect | card-create | card-start | card-pr | card-block | card-queue | review-check | review-record | review-decide | card-hom | card-sign | card-merge | card-prd | release-check | release-publish | sprint-inspect | sprint-plan | sprint-apply.`,
       );
   }
 }

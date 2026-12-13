@@ -122,23 +122,27 @@
       "nivel": "simples",
       "agent": "rapido",
       "model": "haiku",
-      "model_label": "Haiku"
+      "model_label": "Haiku 5.5",
+      "effort": "xhigh"
     },
     {
       "id": "intermediario",
       "nivel": "rotina",
       "agent": "padrao",
       "model": "sonnet",
-      "model_label": "Sonnet"
+      "model_label": "Sonnet 5",
+      "effort": "high"
     },
     {
       "id": "avancado",
       "nivel": "dificil",
       "agent": "profundo",
       "model": "opus",
-      "model_label": "Opus"
+      "model_label": "Opus 5.5",
+      "effort": "high"
     }
   ],
+  "plan_tier": "pro",
   "thresholds": {
     "risk_above": 0.7,
     "confidence_below": 0.6

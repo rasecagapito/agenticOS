@@ -111,11 +111,24 @@ export function extrairContextoIssue(body = '', cwd = null) {
 
 export function subatividadesPendentes(cwd, id) {
   const dirChanges = path.join(cwd, 'changes');
-  if (!fs.existsSync(dirChanges)) return [];
-  const pasta = fs.readdirSync(dirChanges).find((x) => x.startsWith(`${id}-`) && fs.existsSync(path.join(dirChanges, x, 'tasks.md')));
-  if (!pasta) return [];
-  const txt = fs.readFileSync(path.join(dirChanges, pasta, 'tasks.md'), 'utf8');
-  return extrairChecklists(txt, `changes/${pasta}/tasks.md`).filter((i) => !i.feita).map((i) => i.texto);
+  if (fs.existsSync(dirChanges)) {
+    const pasta = fs.readdirSync(dirChanges).find((x) => x.startsWith(`${id}-`) && fs.existsSync(path.join(dirChanges, x, 'tasks.md')));
+    if (pasta) {
+      const txt = fs.readFileSync(path.join(dirChanges, pasta, 'tasks.md'), 'utf8');
+      return extrairChecklists(txt, `changes/${pasta}/tasks.md`).filter((i) => !i.feita).map((i) => i.texto);
+    }
+  }
+  const dirSpecs = path.join(cwd, 'specs');
+  if (fs.existsSync(dirSpecs)) {
+    const cardRe = new RegExp(`^-\\s*\\*\\*Cart[aã]o GitHub:\\*\\*\\s*#?${id}\\b`, 'im');
+    for (const f of fs.readdirSync(dirSpecs).filter((x) => x.endsWith('.md')).sort()) {
+      const txt = fs.readFileSync(path.join(dirSpecs, f), 'utf8');
+      if (cardRe.test(txt)) {
+        return extrairChecklists(txt, `specs/${f}`).filter((i) => !i.feita).map((i) => i.texto);
+      }
+    }
+  }
+  return [];
 }
 
 export function textoTask({ id, desc, titulo, repo, branch, agora, specs = [], subatividades = [] }) {
@@ -483,4 +496,85 @@ export function cardQueue(ficha, ids, cwd = null) {
     supervisor_obrigatorio: !!ficha.supervisor_obrigatorio,
     fila,
   };
+}
+
+// Cria (ou reaproveita se já vinculada) 1 único cartão no Project para executar toda a SPEC de ponta a ponta.
+export function cardCreateFromSpec(cwd, ficha, specRel, { tipo, dryRun = false } = {}) {
+  if (!specRel || typeof specRel !== 'string') throw new ErroGov('PARAMETRO', 'Informe --spec <specs/arquivo.md>.');
+  if (tipo !== undefined && !['feature', 'fix'].includes(tipo)) throw new ErroGov('PARAMETRO', '--tipo deve ser feature ou fix.');
+  const raiz = path.resolve(cwd);
+  const absSpec = path.resolve(raiz, specRel);
+  if (!absSpec.startsWith(`${raiz}${path.sep}`) || !fs.existsSync(absSpec)) {
+    throw new ErroGov('PARAMETRO', `SPEC não encontrada no repositório: ${specRel}`);
+  }
+  const relNorm = path.relative(raiz, absSpec).replace(/\\/g, '/');
+  const raw = fs.readFileSync(absSpec, 'utf8');
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  const txt = raw.replace(/\r\n/g, '\n');
+
+  const existente = txt.match(/^-\s*\*\*Cart[aã]o GitHub:\*\*\s*#?(\d+)\b/im);
+  if (existente) {
+    return { ok: true, reutilizado: true, id: Number(existente[1]), spec: relNorm };
+  }
+
+  const h1 = txt.match(/^#\s+(?:SPEC-[A-Za-z0-9_-]+:\s*)?(.+)$/m);
+  const titulo = h1 ? h1[1].trim() : path.basename(absSpec, '.md');
+  const tipoMeta = txt.match(/^-\s*\*\*Tipo:\*\*\s*(.+)$/im)?.[1]?.trim().toLowerCase();
+  const tipoEfetivo = tipo || (tipoMeta === 'fix' ? 'fix' : inferirTipo({ titulo }));
+  const acoes = [
+    `criar issue "${titulo}" em ${ficha.repo}`,
+    `adicionar issue ao Project #${ficha.project.number}`,
+    `mover cartão para "${ficha.colunas.a_fazer}"`,
+    `gravar Cartão GitHub em ${relNorm}`,
+  ];
+  if (dryRun) {
+    return { ok: true, dry_run: true, spec: relNorm, titulo, tipo: tipoEfetivo, acoes };
+  }
+
+  const corpo = `SPEC: \`${relNorm}\`\n\n${txt}`;
+  const resIssue = ghComCorpo(['issue', 'create', '--repo', ficha.repo, '--title', titulo], corpo);
+  const outIssue = `${resIssue.stdout || ''}\n${resIssue.stderr || ''}`.trim();
+  const mUrl = outIssue.match(/https?:\/\/[^\s]+\/issues\/(\d+)/i);
+  const issueUrl = mUrl ? mUrl[0] : outIssue;
+  const idMatch = mUrl || outIssue.match(/#?(\d+)\b/);
+  if (!idMatch) {
+    throw new ErroGov('GH_ERRO', `Não consegui extrair o número da issue criada em ${ficha.repo}: ${outIssue}`);
+  }
+  const id = Number(idMatch[1]);
+
+  let itemId = null;
+  const added = ghJson([
+    'project',
+    'item-add',
+    String(ficha.project.number),
+    '--owner',
+    ficha.project.owner,
+    '--url',
+    issueUrl.startsWith('http') ? issueUrl : `https://github.com/${ficha.repo}/issues/${id}`,
+    '--format',
+    'json',
+  ]);
+  itemId = added?.id || null;
+  if (!itemId) {
+    itemId = acharCartao(ficha, id).itemId;
+  }
+  if (ficha.colunas_ids?.a_fazer) {
+    moverCartao(ficha, itemId, 'a_fazer');
+  }
+
+  const lines = txt.split('\n');
+  let atualizouMeta = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (/^-\s*\*\*Cart[aã]o GitHub:\*\*/i.test(lines[i])) {
+      lines[i] = `- **Cartão GitHub:** #${id}`;
+      atualizouMeta = true;
+      break;
+    }
+  }
+  if (!atualizouMeta) {
+    lines.splice(1, 0, `- **Cartão GitHub:** #${id}`);
+  }
+  fs.writeFileSync(absSpec, lines.join(eol), 'utf8');
+
+  return { ok: true, reutilizado: false, id, url: issueUrl, item_id: itemId, spec: relNorm, titulo, tipo: tipoEfetivo, acoes };
 }

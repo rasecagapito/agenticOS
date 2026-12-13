@@ -1,5 +1,5 @@
 ---
-description: Instala ou atualiza o Roteador de Modelos (Jev + /orquestrar + /router-stats) no projeto atual. Uso: /agentic-os:router-install [--dry-run] [--aplicar-recomendados]
+description: Instala ou atualiza o Roteador de Modelos (Jev + /orquestrar + /spec + /router-stats + --claude-max opcional) no projeto atual. Uso: /agentic-os:router-install [--dry-run] [--aplicar-recomendados] [--claude-max | --sem-claude-max]
 ---
 Execute na raiz do projeto atual:
 

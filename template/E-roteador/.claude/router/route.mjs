@@ -3,7 +3,7 @@
 // Qualquer falha do classificador cai no fallback_tier (padrão: o mais forte). Nunca bloqueia o prompt.
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { decide, extractPedido, isBypass, isEnvelope, isOrquestrarCommand, matchContinuacao, matchRule, parseOverride } from './decide.mjs';
+import { decide, extractPedido, isBypass, isEnvelope, isOrquestrarCommand, matchContinuacao, matchRule, orquestrarTarget, parseOverride } from './decide.mjs';
 import { appendLog, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, runStateCommand, summaryMaxChars } from './lib.mjs';
 
 const readStdin = () =>
@@ -266,7 +266,14 @@ async function main() {
   // Problema de chave (ausente/recusada) ≠ falha passageira: pode ter destino próprio e avisa o humano.
   const chave = keyProblem(erro);
   const cfgDecisao = chave && cfg.fallback_sem_chave ? { ...cfg, fallback_tier: cfg.fallback_sem_chave } : cfg;
-  const d = decide(cfgDecisao, cls, { override: ov ? ov.tierIndex : null, orquestrar: orq, regra, continuacao: cont, erro });
+  const d = decide(cfgDecisao, cls, {
+    override: ov ? ov.tierIndex : null,
+    orquestrar: orq,
+    orquestrarTierIndex: orq ? orquestrarTarget(prompt, cfg.tiers) : null,
+    regra,
+    continuacao: cont,
+    erro,
+  });
   const avisar = !!chave && !keyWarnedThisSession(input.session_id);
 
   const n = cfg.preview_chars ?? 80;

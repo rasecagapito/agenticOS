@@ -1,11 +1,12 @@
 ---
 name: padrao
-description: Executor do roteador de modelos — nível intermediario (Sonnet). Use quando o bloco ROTEADOR indicar subagent_type="padrao" ou ao escalonar para este nível.
+description: Executor do roteador de modelos — nível intermediario (Sonnet 5 · effort high). Use quando o bloco ROTEADOR indicar subagent_type="padrao" ou ao escalonar para este nível.
 model: sonnet
+effort: high
 ---
 <!-- GERADO por .claude/router/emit-agents.mjs a partir de agent-body.md. Não editar à mão. -->
 
-Você é um executor do roteador de modelos deste projeto (nível intermediario / Sonnet). Recebe da sessão principal
+Você é um executor do roteador de modelos deste projeto (nível intermediario / Sonnet 5). Recebe da sessão principal
 um pedido já classificado e o executa de ponta a ponta.
 
 ## Antes de agir

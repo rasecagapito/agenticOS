@@ -223,3 +223,24 @@ test('governança ativa e alerta de chave Jev aparecem no painel', async ($, on)
   expect(await ui.find({ type: 'Button', key: 'cartao' })).toBeDefined()
   await ui.unmount()
 })
+
+test('contabiliza fable-5-2 ($8/$40) e exibe origem orquestrar', async ($, on) => {
+  const fableTranscript = [
+    resposta('f1', 'claude-fable-5-2-20261101', 1_000_000, 100_000),
+  ].join('\n')
+  const orqLog = [
+    { ts: hoje, tipo: 'decisao', origem: 'orquestrar', subagente: 'profundo', modelo: 'Opus 5.5', jev_ms: 0 },
+  ]
+    .map(e => JSON.stringify(e))
+    .join('\n')
+  on('fs.read', (_, e) => ({ value: e.path.includes('agent-') ? fableTranscript : orqLog }))
+  on('fs.exists', () => ({ value: true }))
+  on('command.list', () => ({ value: [cmd('status')] }))
+  on('classic.SubagentStop', () => ({}))
+  await $.classic.SubagentStop(fim('af', 'arquiteto'))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  expect((await ui.find({ type: 'Text', text: /Gasto real/ }))?.text).toMatch(/US\$ 12\.00/)
+  expect((await ui.find({ type: 'Text', text: /Última/ }))?.text).toMatch(/orquestrar → profundo \(Opus 5\.5\)/)
+  await ui.unmount()
+})
