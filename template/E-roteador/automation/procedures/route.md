@@ -13,6 +13,7 @@ Sem bloco (prefixo `!` = modo bash, `/` = comando, ou roteador desligado) → at
 | básico | simples | mudança pequena e localizada |
 | intermediário | rotina | funcionalidade comum, complexidade moderada |
 | avançado | difícil | causa desconhecida, mudança ampla, arquitetura, maior risco |
+| supremo *(opt-in `--claude-max`)* | fronteira | arquitetura cross-sistema crítica, SPEC fundacional complexa, resgate (`arquiteto` / Fable 5.2) |
 
 Agente e modelo de cada tier vivem em `.claude/router/config.json`. Dois modos (`decision_mode`):
 - `jev` (padrão): o classificador **escolhe o subagente**; só confiança < limiar sobe um nível.
@@ -38,7 +39,7 @@ orientativas, não probabilidades comprovadas.
    subagente indicado não existir, dizer isso ao usuário e pedir instrução.
 
 ## Controle do usuário
-- `nivel:basico|intermediario|avancado <pedido>` ou diretiva natural (`"usar o profundo"`, `"use o padrao para..."`) → força o tier (pula o classificador).
+- `nivel:basico|intermediario|avancado|supremo|arquiteto|fable <pedido>` ou diretiva natural (`"usar o profundo"`, `"usar o agente arquiteto"`, `"com o agente arquiteto"`, `"use o modelo fable para..."`) → força o tier (pula o classificador).
 - `/orquestrar` (ou `/loop profundo`) → ativa o coordenador em `profundo` (Opus) seguindo `automation/procedures/orquestrar.md` (não cai no bypass de `/`).
 - `/router-stats` → mostra diagnóstico e taxa de escalonamento/override a partir de `.claude/router/decisions.jsonl`.
 - `/router-update [--aplicar-recomendados]` → atualiza código e opcionalmente aplica os defaults v2.2 do roteador.

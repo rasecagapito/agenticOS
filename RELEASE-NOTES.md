@@ -1,3 +1,8 @@
+# Agentic OS v2.3.2 (painel 1.3.2)
+
+- **Override natural com `"agente|subagente|modelo <tier>"` (`decide.mjs`):** `parseOverride` passa a reconhecer pedidos no início, meio ou fim da frase citando `agente`, `subagente` ou `modelo` (ex.: `"analise com o agente arquiteto..."`, `"usar o agente arquiteto"`, `"use o modelo fable"`), registrando diretamente o subagente correto no painel/log sem cair no Jev nem marcar em `profundo`.
+- **`route.md`:** documenta o 4º tier opcional `supremo` (`arquiteto` / Fable 5.2) e os formatos de override.
+
 # Agentic OS v2.3.1 (painel 1.3.2) — Validada em uso real
 
 - **Status de validação (2026-12-13):** validada em produção real no Windows/Cursor com Jev consultando corretamente a API via fallback automático no registro de usuário, recepção em `Haiku 5.5` e os 4 tiers (`rapido`, `padrao`, `profundo`, `arquiteto`) operacionais no painel.

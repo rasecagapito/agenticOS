@@ -41,9 +41,10 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
     return null;
   }
 
-  // Diretiva natural inequívoca no início ou fim da frase.
+  // Diretiva natural inequívoca no início ou fim da frase, ou menção explícita a "agente|subagente|modelo <tier>".
   const verbos = '(?:usar|use|rodar\\s+(?:no|com)|com)';
-  const inicio = stripped.match(new RegExp(`^${verbos}\\s+(?:o\\s+)?([a-z]+)\\b[\\s,:;-]*(?:para\\s+)?`));
+  const papel = '(?:(?:agente|subagente|modelo|nivel)\\s+)?';
+  const inicio = stripped.match(new RegExp(`^${verbos}\\s+(?:o\\s+)?${papel}([a-z]+)\\b[\\s,:;-]*(?:para\\s+)?`));
   if (inicio) {
     const i = tierIndex(tiers, inicio[1]);
     if (i !== -1) {
@@ -51,12 +52,19 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
       return { tierIndex: i, prompt: rest };
     }
   }
-  const fim = stripped.match(new RegExp(`[\\s,;.-]*${verbos}\\s+(?:o\\s+)?([a-z]+)[\\s.!?]*$`));
+  const fim = stripped.match(new RegExp(`[\\s,;.-]*${verbos}\\s+(?:o\\s+)?${papel}([a-z]+)[\\s.!?]*$`));
   if (fim) {
     const i = tierIndex(tiers, fim[1]);
     if (i !== -1) {
       const rest = nfc.slice(0, fim.index).trimEnd() || nfc;
       return { tierIndex: i, prompt: rest };
+    }
+  }
+  const meio = stripped.match(/(?:^|[\s,;.-])(?:(?:usar|use|rodar\s+(?:no|com)|com|no|pelo)\s+)?(?:o\s+)?(?:agente|subagente|modelo)\s+([a-z]+)\b/);
+  if (meio) {
+    const i = tierIndex(tiers, meio[1]);
+    if (i !== -1) {
+      return { tierIndex: i, prompt: nfc };
     }
   }
   return null;

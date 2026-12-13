@@ -43,12 +43,19 @@ test('4 tiers + effort + perfil Claude Max (arquiteto / Fable 5.2) com proteçã
   assert.equal(maxCfg.tiers[3].effort, 'high');
   assert.ok(maxCfg.extra_questions.fronteira_critica);
 
-  // Overrides explícitos e naturais para arquiteto/fable/supremo
+  // Overrides explícitos e naturais para arquiteto/fable/supremo (incluindo menções com "agente|modelo")
   assert.equal(parseOverride('nivel:supremo revisar arquitetura', maxCfg.tiers).tierIndex, 3);
   assert.equal(parseOverride('nivel:fable revisar arquitetura', maxCfg.tiers).tierIndex, 3);
   assert.equal(parseOverride('nivel:arquiteto revisar arquitetura', maxCfg.tiers).tierIndex, 3);
   assert.equal(parseOverride('analise o sistema usar o fable', maxCfg.tiers).tierIndex, 3);
   assert.equal(parseOverride('use o arquiteto para desenhar a SPEC', maxCfg.tiers).tierIndex, 3);
+  assert.equal(
+    parseOverride('quero que vc analise com o agente arquiteto este projeto, verifique falhas, melhorias.', maxCfg.tiers).tierIndex,
+    3,
+  );
+  assert.equal(parseOverride('e para usar o agente arquiteto', maxCfg.tiers).tierIndex, 3);
+  assert.equal(parseOverride('use o modelo fable para auditar a arquitetura', maxCfg.tiers).tierIndex, 3);
+  assert.equal(parseOverride('configure a tela com padrao de cores', maxCfg.tiers), null);
 
   // /orquestrar padrão fica no profundo (Opus) para proteger cota do Fable; explícito vai ao arquiteto
   assert.equal(isOrquestrarCommand('/orquestrar arquiteto desenhe tudo'), true);
