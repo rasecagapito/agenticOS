@@ -227,10 +227,11 @@ test('install-router --claude-max / --sem-claude-max + painel fable-5-2', () => 
   assert.equal(rPro.status, 0, rPro.stderr);
   assert.ok(!fs.existsSync(path.join(proj, '.claude', 'agents', 'arquiteto.md')));
 
-  // Painel atualizado para fable-5-2 e orquestrar
+  // Painel atualizado para fable-5-2, orquestrar e lista dinâmica de agentes (inclui arquiteto)
   const painelSrc = fs.readFileSync(path.join(REPO, 'plugins', 'agentic-os-painel', 'hooks', 'register.tsx'), 'utf8');
   assert.match(painelSrc, /fable-5-2.*input: 8, output: 40/);
   assert.match(painelSrc, /e\.origem === 'orquestrar'/);
+  assert.match(painelSrc, /agentesParaExibir/);
 
   fs.rmSync(proj, { recursive: true, force: true });
 });

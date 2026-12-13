@@ -152,6 +152,24 @@ export function resumoLog(texto: string, hoje = new Date()) {
   return { porAgente, jevChamadas, jevSessao, ultima, avisoChave }
 }
 
+export function agentesParaExibir(configTexto: string, porAgente: Record<string, number>): string[] {
+  let base: string[] = []
+  try {
+    const parsed = JSON.parse(configTexto)
+    if (Array.isArray(parsed?.tiers)) {
+      base = parsed.tiers.map((t: { agent?: string }) => t?.agent).filter((x: unknown): x is string => typeof x === 'string' && x.length > 0)
+    }
+  } catch {
+    /* config ausente ou inválido */
+  }
+  if (!base.length) base = ['rapido', 'padrao', 'profundo']
+  const out = [...base]
+  for (const k of Object.keys(porAgente || {})) {
+    if (k && !out.includes(k)) out.push(k)
+  }
+  return out
+}
+
 type Atalho = { rotulo: string; command: string; args?: string }
 
 // Para cada ação: comando próprio do projeto (/status) se existir; senão a skill do plugin
@@ -232,7 +250,10 @@ export const register: Register = on => {
       /* roteador ainda sem registro */
     }
     const temRoteador = log !== '' || (await $.fs.exists(CONFIG).catch(() => false))
+    const configTexto = await $.fs.read(CONFIG).catch(() => '')
     const { porAgente, jevSessao, ultima, avisoChave } = resumoLog(log)
+    const agentes = agentesParaExibir(configTexto, porAgente)
+    const larguraNome = Math.max(9, ...agentes.map(x => x.length + 1))
 
     let gov: FichaGov | null = null
     if (await $.fs.exists(GOV).catch(() => false)) {
@@ -302,9 +323,9 @@ export const register: Register = on => {
           )}
           <Text> </Text>
           <Text bold>Decisões de hoje ({total})</Text>
-          {['rapido', 'padrao', 'profundo'].map(a => (
+          {agentes.map(a => (
             <Text key={a}>
-              {a.padEnd(9)} {'█'.repeat(Math.min(12, porAgente[a] ?? 0))} {porAgente[a] ?? 0}
+              {a.padEnd(larguraNome)} {'█'.repeat(Math.min(12, porAgente[a] ?? 0))} {porAgente[a] ?? 0}
             </Text>
           ))}
           <Text dimColor>

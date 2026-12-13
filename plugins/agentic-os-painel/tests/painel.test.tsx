@@ -224,7 +224,7 @@ test('governança ativa e alerta de chave Jev aparecem no painel', async ($, on)
   await ui.unmount()
 })
 
-test('contabiliza fable-5-2 ($8/$40) e exibe origem orquestrar', async ($, on) => {
+test('contabiliza fable-5-2 ($8/$40) e exibe origem orquestrar e arquiteto', async ($, on) => {
   const fableTranscript = [
     resposta('f1', 'claude-fable-5-2-20261101', 1_000_000, 100_000),
   ].join('\n')
@@ -233,7 +233,19 @@ test('contabiliza fable-5-2 ($8/$40) e exibe origem orquestrar', async ($, on) =
   ]
     .map(e => JSON.stringify(e))
     .join('\n')
-  on('fs.read', (_, e) => ({ value: e.path.includes('agent-') ? fableTranscript : orqLog }))
+  const cfg4Tiers = JSON.stringify({
+    tiers: [
+      { agent: 'rapido' },
+      { agent: 'padrao' },
+      { agent: 'profundo' },
+      { agent: 'arquiteto' },
+    ],
+  })
+  on('fs.read', (_, e) => {
+    if (e.path.includes('agent-')) return { value: fableTranscript }
+    if (e.path === '.claude/router/config.json') return { value: cfg4Tiers }
+    return { value: orqLog }
+  })
   on('fs.exists', () => ({ value: true }))
   on('command.list', () => ({ value: [cmd('status')] }))
   on('classic.SubagentStop', () => ({}))
@@ -242,5 +254,6 @@ test('contabiliza fable-5-2 ($8/$40) e exibe origem orquestrar', async ($, on) =
   const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
   expect((await ui.find({ type: 'Text', text: /Gasto real/ }))?.text).toMatch(/US\$ 12\.00/)
   expect((await ui.find({ type: 'Text', text: /Última/ }))?.text).toMatch(/orquestrar → profundo \(Opus 5\.5\)/)
+  expect((await ui.find({ type: 'Text', text: /arquiteto/ }))?.text).toBeDefined()
   await ui.unmount()
 })
