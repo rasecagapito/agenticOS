@@ -1,5 +1,6 @@
-# Agentic OS v2.3.3 (painel 1.3.2)
+# Agentic OS v2.3.3 (painel 1.3.2) — Validada em uso real
 
+- **Status de validação (2026-12-13):** validada em operação real no Windows/Cursor com override natural registrando `manual → arquiteto (Fable 5.2)` e contabilizando `arquiteto` corretamente no painel `1.3.2`, mantendo a recepção em `Haiku 5.5 Extra high`.
 - **Override direto no meio da frase sem `"agente"` (`decide.mjs`):** `parseOverride` agora também reconhece menções diretas inequívocas no meio da frase mesmo quando a palavra `agente` é omitida (ex.: `"realiza uma carga com o arquiteto, verificar falhas..."`, `"pelo arquiteto"`, `"rode no fable"`, `"com o profundo"`), sem causar falso positivo em prosa comum (`"com padrao de cores"`, `"com profundo cuidado"`).
 - **Eliminação de `timeout 800ms` no `state_command` no Windows (`state-situacao.mjs` + `config.json`):** `collectSituacao` lê `.git/HEAD` diretamente (incluindo worktrees) sem abrir subprocesso `git rev-parse`, aumenta o timeout interno do `git status` para `800ms` e eleva `state_command.timeout_ms` para `1500ms`.
 
