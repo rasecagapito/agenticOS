@@ -23,6 +23,9 @@ const DEST = path.resolve(args.find((a) => !a.startsWith('--')) || process.cwd()
 const { aplicarPerfilClaudeMax, removerPerfilClaudeMax } = await import(
   new URL('./claude-max.mjs', new URL('../template/E-roteador/.claude/router/', import.meta.url)).href
 );
+const { readEnvKey } = await import(
+  new URL('./lib.mjs', new URL('../template/E-roteador/.claude/router/', import.meta.url)).href
+);
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const START = '<!-- agentic-os:router:start';
 const END = '<!-- agentic-os:router:end -->';
@@ -57,7 +60,7 @@ if (!fs.existsSync(DEST) || !fs.statSync(DEST).isDirectory()) {
   const pre = readJson(path.join(DEST, '.claude', 'router', 'config.json'), null) ||
     readJson(path.join(SRC, '.claude', 'router', 'config.json'), {});
   const env = pre.classifier?.api_key_env || 'TYPESAFE_API_KEY';
-  if (!process.env[env]) {
+  if (!readEnvKey(env)) {
     const id = pre.fallback_sem_chave || pre.fallback_tier;
     const t = pre.tiers?.find((x) => x.id === id || x.agent === id);
     const destino = t ? `${t.agent} (${t.model_label})` : id || 'profundo (Opus)';
@@ -284,12 +287,13 @@ const comoDefinir = () => {
   console.log(`  2. Windows: setx ${keyEnv} "<sua-chave>"   |   macOS/Linux: export ${keyEnv}=<sua-chave>`);
   console.log('  3. Reabra o terminal e o editor (variáveis novas só valem em processos novos).');
 };
-if (!process.env[keyEnv]) {
+const keyVal = readEnvKey(keyEnv);
+if (!keyVal) {
   console.log(`\nAtenção: ${keyEnv} não definida. Sem ela todo pedido vai para ${semChave} e o Claude avisa uma vez por sessão.`);
   comoDefinir();
 } else if (!DRY && !args.includes('--no-key-check')) {
   // Chamada mínima ao classificador para validar a chave (custo desprezível; desligue com --no-key-check).
-  const r = await checkKey(merged.classifier, process.env[keyEnv]);
+  const r = await checkKey(merged.classifier, keyVal);
   if (r === 'ok') console.log(`\nChave do Jev (${keyEnv}): OK.`);
   else if (r === 'recusada') {
     console.log(`\nAtenção: a chave em ${keyEnv} foi RECUSADA pelo Jev. Pedidos irão para ${semChave} até corrigir.`);

@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { decide, extractPedido, isBypass, isEnvelope, isOrquestrarCommand, matchContinuacao, matchRule, orquestrarTarget, parseOverride } from './decide.mjs';
-import { appendLog, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, runStateCommand, summaryMaxChars } from './lib.mjs';
+import { appendLog, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, readEnvKey, runStateCommand, summaryMaxChars } from './lib.mjs';
 
 const readStdin = () =>
   new Promise((resolve) => {
@@ -98,7 +98,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function classify(cfg, pedido, anterior = null, situacao = null) {
   const c = cfg.classifier;
-  const key = process.env[c.api_key_env];
+  const key = readEnvKey(c.api_key_env);
   if (!key) throw new Error(`sem ${c.api_key_env}`);
   const state = buildState(cfg, pedido, anterior, situacao);
   const questions = buildQuestions(cfg, !!anterior);

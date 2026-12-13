@@ -185,7 +185,7 @@ lê `.env`.
 
 1. Obter a chave em **https://console.typesafe.ai/keys**.
 2. Definir: `setx TYPESAFE_API_KEY "<chave>"` (Windows) ou `export TYPESAFE_API_KEY=<chave>` (macOS/Linux).
-3. Reabrir terminal e editor.
+3. Reabrir terminal e editor. *(No Windows, se o editor aberto ainda não tiver recarregado o `setx`, o roteador consulta automaticamente `HKCU\Environment` no registro.)*
 
 | Situação | O que acontece (v1.7.2) |
 |---|---|

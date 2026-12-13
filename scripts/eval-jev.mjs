@@ -13,6 +13,7 @@ const { decide, isOrquestrarCommand, matchContinuacao, matchRule, parseOverride 
   pathToFileURL(path.join(ROUTER_DIR, 'decide.mjs')).href
 );
 const { classify } = await import(pathToFileURL(path.join(ROUTER_DIR, 'route.mjs')).href);
+const { readEnvKey } = await import(pathToFileURL(path.join(ROUTER_DIR, 'lib.mjs')).href);
 
 export const GOLDEN_SET = [
   // Simples (basico / rapido)
@@ -85,10 +86,12 @@ async function run() {
     process.exit(off.acertos === off.total ? 0 : 1);
   }
   const keyEnv = cfg.classifier?.api_key_env || 'TYPESAFE_API_KEY';
-  if (!process.env[keyEnv]) {
+  const keyVal = readEnvKey(keyEnv);
+  if (!keyVal) {
     console.log(`${keyEnv} não definida; use --offline para rodar só casos determinísticos.`);
     process.exit(off.acertos === off.total ? 0 : 1);
   }
+  if (!process.env[keyEnv]) process.env[keyEnv] = keyVal;
 
   const onlineCases = GOLDEN_SET.filter((c) => c.modo === 'jev');
   let ok = 0;

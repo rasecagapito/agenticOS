@@ -16,6 +16,7 @@ const { decide, isOrquestrarCommand, orquestrarTarget, parseOverride } = await i
 const { aplicarPerfilClaudeMax, removerPerfilClaudeMax } = await import(
   pathToFileURL(path.join(ROUTER, 'claude-max.mjs')).href
 );
+const { readEnvKey } = await import(pathToFileURL(path.join(ROUTER, 'lib.mjs')).href);
 const specMod = await import(pathToFileURL(path.join(ROUTER, 'spec-engine.mjs')).href);
 const orqMod = await import(pathToFileURL(path.join(ROUTER, 'orquestrar-estado.mjs')).href);
 const { fichaPadrao, githubAtivo, validarFicha } = await import(
@@ -234,4 +235,38 @@ test('install-router --claude-max / --sem-claude-max + painel fable-5-2', () => 
   assert.match(painelSrc, /agentesParaExibir/);
 
   fs.rmSync(proj, { recursive: true, force: true });
+});
+
+test('readEnvKey: respeita env explícito, usa HKCU/HKLM no win32 e ignora registro no linux', () => {
+  let queried = 0;
+  const regQuery = (hive) => {
+    queried++;
+    if (hive.startsWith('HKCU')) return '\r\n    TYPESAFE_API_KEY    REG_SZ    chave_hkcu_teste\r\n';
+    return '\r\n    TYPESAFE_API_KEY    REG_SZ    chave_hklm_teste\r\n';
+  };
+
+  // Presente em env -> não consulta registro
+  assert.equal(readEnvKey('TYPESAFE_API_KEY', { env: { TYPESAFE_API_KEY: '  direta  ' }, platform: 'win32', regQuery }), 'direta');
+  assert.equal(queried, 0);
+
+  // Explicitamente vazia '' em env -> respeita override vazio (não consulta registro)
+  assert.equal(readEnvKey('TYPESAFE_API_KEY', { env: { TYPESAFE_API_KEY: '' }, platform: 'win32', regQuery }), '');
+  assert.equal(queried, 0);
+
+  // Ausente em env no win32 -> lê HKCU
+  assert.equal(readEnvKey('TYPESAFE_API_KEY', { env: {}, platform: 'win32', regQuery }), 'chave_hkcu_teste');
+  assert.equal(queried, 1);
+
+  // HKCU vazio -> fallback HKLM
+  assert.equal(
+    readEnvKey('TYPESAFE_API_KEY', {
+      env: {},
+      platform: 'win32',
+      regQuery: (h) => (h.startsWith('HKLM') ? 'TYPESAFE_API_KEY REG_EXPAND_SZ chave_hklm' : ''),
+    }),
+    'chave_hklm',
+  );
+
+  // Linux não consulta registro
+  assert.equal(readEnvKey('TYPESAFE_API_KEY', { env: {}, platform: 'linux', regQuery }), '');
 });

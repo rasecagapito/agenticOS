@@ -18,6 +18,39 @@ export function loadConfig() {
   }
 }
 
+// Lê variável de ambiente da chave; no Windows, se ausente no processo (ex.: editor aberto antes do setx),
+// consulta o registro de ambiente do usuário (HKCU\Environment) e da máquina (HKLM). Nunca lê .env.
+export function readEnvKey(name, { env = process.env, platform = process.platform, regQuery = null } = {}) {
+  if (!name || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(name))) return '';
+  if (Object.prototype.hasOwnProperty.call(env, name)) {
+    return String(env[name] || '').trim();
+  }
+  if (platform !== 'win32') return '';
+  const query =
+    regQuery ||
+    ((hive) => {
+      const r = spawnSync('reg', ['query', hive, '/v', name], {
+        encoding: 'utf8',
+        timeout: 300,
+        windowsHide: true,
+      });
+      return r.status === 0 ? r.stdout : '';
+    });
+  for (const hive of [
+    'HKCU\\Environment',
+    'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
+  ]) {
+    try {
+      const out = query(hive) || '';
+      const m = out.match(/REG_(?:EXPAND_)?SZ\s+([^\r\n]+)/i);
+      if (m && m[1].trim()) return m[1].trim();
+    } catch {
+      /* ignora falha do reg */
+    }
+  }
+  return '';
+}
+
 export function readTailLines(file = LOG_FILE, maxBytes = 65536) {
   try {
     const fd = fs.openSync(file, 'r');
