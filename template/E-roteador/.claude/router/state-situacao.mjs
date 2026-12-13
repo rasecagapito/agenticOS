@@ -7,9 +7,42 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 function git(args, cwd) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 300, windowsHide: true });
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout: 800, windowsHide: true });
   if (r.status !== 0) return null;
   return (r.stdout || '').trim();
+}
+
+// Lê a branch atual direto de .git/HEAD sem abrir subprocesso (0ms no Windows).
+function readBranchFast(cwd) {
+  try {
+    let dir = path.resolve(cwd);
+    for (let i = 0; i < 20; i++) {
+      const dotGit = path.join(dir, '.git');
+      if (fs.existsSync(dotGit)) {
+        const st = fs.statSync(dotGit);
+        let headFile = null;
+        if (st.isDirectory()) {
+          headFile = path.join(dotGit, 'HEAD');
+        } else if (st.isFile()) {
+          const ptr = fs.readFileSync(dotGit, 'utf8');
+          const m = ptr.match(/^gitdir:\s*(.+)$/im);
+          if (m) headFile = path.resolve(dir, m[1].trim(), 'HEAD');
+        }
+        if (headFile && fs.existsSync(headFile)) {
+          const head = fs.readFileSync(headFile, 'utf8').trim();
+          if (head.startsWith('ref: refs/heads/')) return head.slice('ref: refs/heads/'.length);
+          if (/^[0-9a-f]{7,}$/i.test(head)) return 'HEAD';
+        }
+        return null;
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  } catch {
+    /* fallback para git rev-parse */
+  }
+  return null;
 }
 
 function classifyBranch(branch) {
@@ -23,7 +56,7 @@ function classifyBranch(branch) {
 
 export function collectSituacao(cwd = process.cwd()) {
   const out = {};
-  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
+  const branch = readBranchFast(cwd) || git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
   if (branch) {
     out.branch = branch;
     out.tipo_branch = classifyBranch(branch);

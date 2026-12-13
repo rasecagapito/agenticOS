@@ -42,7 +42,7 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
   }
 
   // Diretiva natural inequívoca no início ou fim da frase, ou menção explícita a "agente|subagente|modelo <tier>".
-  const verbos = '(?:usar|use|rodar\\s+(?:no|com)|com)';
+  const verbos = '(?:usar|use|rode(?:\\s+(?:no|com))?|rodar\\s+(?:no|com)|com)';
   const papel = '(?:(?:agente|subagente|modelo|nivel)\\s+)?';
   const inicio = stripped.match(new RegExp(`^${verbos}\\s+(?:o\\s+)?${papel}([a-z]+)\\b[\\s,:;-]*(?:para\\s+)?`));
   if (inicio) {
@@ -60,9 +60,20 @@ export function parseOverride(prompt, tiers, prefix = 'nivel:') {
       return { tierIndex: i, prompt: rest };
     }
   }
-  const meio = stripped.match(/(?:^|[\s,;.-])(?:(?:usar|use|rodar\s+(?:no|com)|com|no|pelo)\s+)?(?:o\s+)?(?:agente|subagente|modelo)\s+([a-z]+)\b/);
-  if (meio) {
-    const i = tierIndex(tiers, meio[1]);
+  const meioPapel = stripped.match(
+    /(?:^|[\s,;.-])(?:(?:usar|use|rode(?:\s+(?:no|com))?|rodar\s+(?:no|com)|com|no|pelo|pro|para)\s+)?(?:o\s+)?(?:agente|subagente|modelo)\s+([a-z]+)\b/,
+  );
+  if (meioPapel) {
+    const i = tierIndex(tiers, meioPapel[1]);
+    if (i !== -1) {
+      return { tierIndex: i, prompt: nfc };
+    }
+  }
+  const meioDireto = stripped.match(
+    /(?:^|[\s,;.-])(?:(?:(?:usar|use|rode|rodar\s+com|com)\s+o|(?:rode\s+|rodar\s+)?no|pelo|pro)\s+(arquiteto|fable|supremo|profundo)|(?:usar|use|rode|com)\s+(fable|arquiteto))\b/,
+  );
+  if (meioDireto) {
+    const i = tierIndex(tiers, meioDireto[1] || meioDireto[2]);
     if (i !== -1) {
       return { tierIndex: i, prompt: nfc };
     }

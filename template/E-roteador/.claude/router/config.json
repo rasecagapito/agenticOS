@@ -177,6 +177,6 @@
   "domain_summary": "",
   "state_command": {
     "cmd": "node .claude/router/state-situacao.mjs",
-    "timeout_ms": 800
+    "timeout_ms": 1500
   }
 }

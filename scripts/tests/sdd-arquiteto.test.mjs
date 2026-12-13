@@ -17,6 +17,7 @@ const { aplicarPerfilClaudeMax, removerPerfilClaudeMax } = await import(
   pathToFileURL(path.join(ROUTER, 'claude-max.mjs')).href
 );
 const { readEnvKey } = await import(pathToFileURL(path.join(ROUTER, 'lib.mjs')).href);
+const { collectSituacao } = await import(pathToFileURL(path.join(ROUTER, 'state-situacao.mjs')).href);
 const specMod = await import(pathToFileURL(path.join(ROUTER, 'spec-engine.mjs')).href);
 const orqMod = await import(pathToFileURL(path.join(ROUTER, 'orquestrar-estado.mjs')).href);
 const { fichaPadrao, githubAtivo, validarFicha } = await import(
@@ -55,6 +56,14 @@ test('4 tiers + effort + perfil Claude Max (arquiteto / Fable 5.2) com proteçã
   );
   assert.equal(parseOverride('e para usar o agente arquiteto', maxCfg.tiers).tierIndex, 3);
   assert.equal(parseOverride('use o modelo fable para auditar a arquitetura', maxCfg.tiers).tierIndex, 3);
+  assert.equal(
+    parseOverride('realiza uma carga com o arquiteto, verificar falhas, ajustar algo que esteja errado ou melhorias sugeridas.', maxCfg.tiers).tierIndex,
+    3,
+  );
+  assert.equal(parseOverride('audite o modulo pelo arquiteto agora', maxCfg.tiers).tierIndex, 3);
+  assert.equal(parseOverride('rode no fable essa revisao', maxCfg.tiers).tierIndex, 3);
+  assert.equal(parseOverride('execute com o profundo e valide', maxCfg.tiers).tierIndex, 2);
+  assert.equal(parseOverride('analise com profundo cuidado o relatorio', maxCfg.tiers), null);
   assert.equal(parseOverride('configure a tela com padrao de cores', maxCfg.tiers), null);
 
   // /orquestrar padrão fica no profundo (Opus) para proteger cota do Fable; explícito vai ao arquiteto
@@ -276,4 +285,11 @@ test('readEnvKey: respeita env explícito, usa HKCU/HKLM no win32 e ignora regis
 
   // Linux não consulta registro
   assert.equal(readEnvKey('TYPESAFE_API_KEY', { env: {}, platform: 'linux', regQuery }), '');
+});
+
+test('collectSituacao lê branch rápido via .git/HEAD e config usa timeout_ms 1500', () => {
+  assert.equal(tpl.state_command.timeout_ms, 1500);
+  const sit = collectSituacao(REPO);
+  assert.ok(sit.branch && sit.branch.length > 0);
+  assert.ok(['main', 'feature', 'fix', 'outro'].includes(sit.tipo_branch));
 });
