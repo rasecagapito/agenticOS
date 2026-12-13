@@ -1,3 +1,25 @@
+# Agentic OS v2.3.1 (painel 1.3.2) — Validada em uso real
+
+- **Status de validação (2026-12-13):** validada em produção real no Windows/Cursor com Jev consultando corretamente a API via fallback automático no registro de usuário, recepção em `Haiku 5.5` e os 4 tiers (`rapido`, `padrao`, `profundo`, `arquiteto`) operacionais no painel.
+- **Leitura automática de `TYPESAFE_API_KEY` no Windows (`readEnvKey`):** quando o usuário define a chave via `setx` e o editor (Cursor/VS Code) ainda mantém o ambiente antigo do `explorer.exe`, `route.mjs`, `install-router.mjs` e `eval-jev.mjs` consultam `HKCU\Environment` / `HKLM` automaticamente (sem ler `.env` e respeitando overrides explícitos em `process.env`).
+- **Painel `1.3.2`:** leitura dinâmica dos `tiers` de `.claude/router/config.json`, exibindo `arquiteto` (Fable 5.2) e qualquer tier extra nas decisões do dia sem lista fixa.
+
+# Agentic OS v2.3.0 (painel 1.3.1)
+
+- **4 tiers com `effort` + perfil opt-in Claude Max (`--claude-max`):** tiers padrão com `effort` no frontmatter dos agentes (`rapido`: Haiku 5.5 `xhigh`, `padrao`: Sonnet 5 `high`, `profundo`: Opus 5.5 `high`) e 4º tier superior **`arquiteto`** (`id: "supremo"`, Fable 5.2 `high`, alias `fable`) com proteção de cota (`fallback_tier` continua em `profundo`, coordenação padrão de `/orquestrar` permanece no Opus, piso `P ≥ 0.60`, `noul` `fronteira_critica > 0.75` e auto-resgate após falha do `profundo`).
+- **Spec-Driven Development (SDD) contínuo em pasta dedicada `specs/`:** novo motor `spec-engine.mjs` + comandos `/agentic-os:spec` / `/spec` (`nova | lista | status | rodar`). O `/orquestrar` executa 100% da SPEC sem micro-paradas, sincroniza `- [x]` e `Status` direto no arquivo em `specs/`, publica status horário informativo e para 1 única vez antes de subir na `main`.
+- **GitHub opcional (`github_habilitado`) + 1 cartão por SPEC (`card-create --spec`):** projetos sem GitHub (ou com `"github_habilitado": false`) operam em branch local; com GitHub ativo, cria 1 único cartão idempotente por SPEC conduzido em uma única atividade até `Em validação` / `merge pendente`.
+- **Painel `1.3.1`:** preço atualizado do `fable-5-2` (`$8/$40`, cacheRead `$0.20`) e exibição da origem `orquestrar`.
+
+# Agentic OS v2.2.1
+
+- **Comandos globais na raiz do plugin (`commands/`):** `/agentic-os:orquestrar`, `/agentic-os:router-install` e `/agentic-os:router-stats` descobertos automaticamente pelo Claude Code em qualquer projeto após `claude plugin update`; `decide.mjs` reconhece `/agentic-os:orquestrar` e `orquestrar-estado.mjs` grava sempre no projeto atual (`process.cwd()`).
+
+# Agentic OS v2.2.0
+
+- **Comando `/orquestrar` (loop contínuo):** coordenador em `profundo` (Opus), delegação paralela segura para `rapido`/`padrao` com `arquivos_alvo` disjuntos, validação por critérios de aceite (máx. 3 tentativas), estado em `.agentic-os/orquestracao.json` e relatório de hora em hora.
+- **7 melhorias no roteador Jev (28/28 — 100% no Golden Set online):** critérios corrigidos para pedidos somente leitura, 3 `noul` paralelos (`analise_arquitetura`, `risco_critico`, `multiarquivo_integracao`), `state.projeto` enxuto (`1200` chars com `stripBoilerplate` + `domain_summary` automático), `state-situacao.mjs` (git branch/dirty/change/loop ativo), override natural e `continuacao` ampliada, retry rápido em erros transitórios (`429`/`5xx`) e observabilidade via `/router-stats` (`stats.mjs`) + `eval-jev.mjs`.
+
 # Agentic OS v2.1.0 (painel 1.3.0)
 
 - **Governança Chat-First destravada (`modo_aprovacao: "chat"` como padrão):** elimina o deadlock onde o próprio dono do repo não conseguia aprovar PRs nem fazer merge via agente no GitHub. Toda aprovação passa a ser feita pelo chat, e o agente executa todo o ciclo registrando a aprovação literal do usuário (`Aprovado por <login> via chat em <data/hora> — "<frase>"`) no corpo do PR, no squash commit e na issue.
