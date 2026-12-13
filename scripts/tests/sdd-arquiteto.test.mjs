@@ -149,7 +149,7 @@ test('spec-engine + orquestrar-estado: SDD contínuo na pasta specs/, sincronia 
 });
 
 test('governança opcional (github_habilitado) + card-create --spec idempotente', () => {
-  const f = fichaPadrao({ repo: 'dono/app', analistas: ['analista1'], project: { owner: 'dono', number: 5 } });
+  const f = fichaPadrao({ repo: 'dono/app', analistas: ['analista'], project: { owner: 'dono', number: 5 } });
   assert.equal(f.github_habilitado, true);
   assert.equal(validarFicha(f).length, 0);
   assert.equal(validarFicha({ ...f, github_habilitado: 'sim' }).length, 1);
