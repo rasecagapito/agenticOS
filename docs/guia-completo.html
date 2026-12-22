@@ -107,7 +107,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
 <div class="layout">
 <nav class="toc" aria-label="Sumário">
   <div class="brand">Agentic OS</div>
-  <div class="ver">Guia completo · v2.3.4</div>
+  <div class="ver">Guia completo · v2.3.5</div>
   <div class="links">
     <div class="grp">Entender</div>
     <a href="#oque">1. O que é</a>
@@ -137,7 +137,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
   <p class="lead">Um jeito de organizar os arquivos do seu projeto para que a IA (Claude, Codex, Gemini…) lembre o que já foi feito, siga regras, trabalhe com especialistas e use o modelo certo para cada tarefa.</p>
   <div class="pills">
     <span class="pill">Plugin para Claude Code e Codex</span>
-    <span class="pill">Versão 2.3.4</span>
+    <span class="pill">Versão 2.3.5</span>
     <span class="pill">Funciona em qualquer projeto</span>
     <span class="pill">Tudo opcional e por camadas</span>
   </div>
@@ -498,6 +498,7 @@ claude plugin update agentic-os@agentic-os</code></pre>
   <h3>Histórico recente</h3>
   <div class="tablewrap"><table>
     <tr><th>Versão</th><th>Principal novidade</th></tr>
+    <tr><td>2.3.5</td><td>Correções no roteador: rótulos de modelo só com a família (Haiku, Sonnet, Opus, Fable), ajustados ao modelo em uso quando você roda <code>/router-update</code>; <code>--claude-max</code> e <code>--aplicar-recomendados</code> preservam o modelo e o esforço escolhidos para o arquiteto; e o escalonamento é contado na conversa certa quando há mais de uma aberta no projeto. Uma troca de modelo já desfeita não é restaurada: confira <code>model</code> em <code>.claude/router/config.json</code>.</td></tr>
     <tr><td>2.3.4</td><td>Correção: quando o destino do instalador do roteador é a própria pasta do usuário, <code>settings.json</code> e <code>settings.local.json</code> globais não são mais alterados (<code>model</code>, ganchos e <code>statusLine</code> ficam como estão). Quem já rodou <code>/router-update</code> ali em versão anterior deve conferir <code>model</code> e o gancho <code>UserPromptSubmit</code> em <code>~/.claude/settings.json</code>: a correção não restaura o que foi alterado.</td></tr>
     <tr><td>2.3.3</td><td><code>parseOverride</code> passa a capturar pedidos naturais no meio da frase sem repetir <code>agente</code> (ex.: <code>"com o arquiteto,"</code>, <code>"pelo arquiteto"</code>, <code>"rode no fable"</code>, <code>"com o profundo"</code>) e <code>state-situacao.mjs</code> lê <code>.git/HEAD</code> direto sem subprocesso com <code>timeout_ms: 1500</code> para eliminar <code>timeout 800ms</code> no Windows.</td></tr>
     <tr><td>2.3.2</td><td>Correção em <code>parseOverride</code> para reconhecer pedidos naturais citando <code>agente</code>, <code>subagente</code> ou <code>modelo</code> no início, meio ou fim da frase (ex.: <code>"com o agente arquiteto..."</code>, <code>"usar o agente arquiteto"</code>) e atualização de <code>route.md</code> com o tier <code>supremo</code>/<code>arquiteto</code>.</td></tr>

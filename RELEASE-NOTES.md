@@ -1,3 +1,17 @@
+# Agentic OS v2.3.5 (painel 1.3.2)
+
+- **O que estava errado:**
+  - **Rótulo do modelo:** os rótulos traziam número de versão ("Sonnet 5", "Opus 5.5"), que ficava desatualizado. E, se você trocava o modelo de um agente, `--aplicar-recomendados` mantinha o modelo, mas devolvia o rótulo antigo: o agente rodava um modelo e o log mostrava outro.
+  - **Modelo do arquiteto:** em projetos com o perfil Claude Max, `--claude-max` e `--aplicar-recomendados` desfaziam a troca de modelo e de esforço do arquiteto.
+  - **Escalonamento:** com duas conversas abertas no mesmo projeto, `log-escalation.mjs` podia contar o escalonamento na conversa errada e bloqueá-lo por um limite que era da outra.
+- **O que mudou:**
+  - Os rótulos são só a família: Haiku, Sonnet, Opus e Fable. Ao atualizar, o instalador corrige os rótulos que o próprio plugin publicou, conforme o modelo em uso. Rótulo personalizado e modelo com ID completo ficam como estão.
+  - `--claude-max` e `--aplicar-recomendados` preservam modelo, rótulo e esforço do arquiteto. Para voltar ao padrão, use `--sem-claude-max` e depois `--claude-max`.
+  - O escalonamento usa a sessão atual do Claude Code (`CLAUDE_CODE_SESSION_ID`). A última linha do log só é usada quando nenhuma sessão é informada.
+- **Quem precisa agir:**
+  - **Todos que usam o roteador:** atualize o plugin (`claude plugin marketplace update agentic-os` e `claude plugin update agentic-os@agentic-os`) e rode `/router-update` em cada projeto. O `config.json` é preservado; só os rótulos publicados pelo plugin mudam.
+  - **Quem trocou o modelo de um agente e depois usou `--aplicar-recomendados` ou `--claude-max`:** confira `model` em `.claude/router/config.json`, principalmente o do arquiteto, e também o `effort` dele. A atualização corrige o rótulo, mas não restaura uma troca que já tenha sido desfeita. Se precisar ajustar, edite o arquivo e rode `/router-update` de novo.
+
 # Agentic OS v2.3.4 (painel 1.3.2)
 
 - **O que estava errado (`install-router.mjs`):** quando o destino do instalador do roteador era a própria pasta do usuário, o `settings.json` "do projeto" e o global eram o mesmo arquivo. O instalador removia o gancho global do roteador como se fosse duplicado, o que desligava o roteador nos projetos que dependem dele, e gravava o modelo da recepção (Haiku por padrão) como `model` de todas as sessões. O `/router-update` instalado em `~/.claude` caía nesse caso.

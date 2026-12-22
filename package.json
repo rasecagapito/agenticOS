@@ -1,6 +1,6 @@
 {
   "name": "agentic-os",
-  "version": "2.3.4",
+  "version": "2.3.5",
   "private": true,
   "type": "module",
   "description": "Metodologia e toolchain Agentic OS (zero dependências externas).",
