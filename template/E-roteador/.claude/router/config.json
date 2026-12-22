@@ -122,7 +122,7 @@
       "nivel": "simples",
       "agent": "rapido",
       "model": "haiku",
-      "model_label": "Haiku 5.5",
+      "model_label": "Haiku",
       "effort": "xhigh"
     },
     {
@@ -130,7 +130,7 @@
       "nivel": "rotina",
       "agent": "padrao",
       "model": "sonnet",
-      "model_label": "Sonnet 5",
+      "model_label": "Sonnet",
       "effort": "high"
     },
     {
@@ -138,7 +138,7 @@
       "nivel": "dificil",
       "agent": "profundo",
       "model": "opus",
-      "model_label": "Opus 5.5",
+      "model_label": "Opus",
       "effort": "high"
     }
   ],

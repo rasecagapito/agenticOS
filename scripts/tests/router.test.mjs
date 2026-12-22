@@ -16,6 +16,9 @@ const { decide, isBypass, parseOverride, nextTier } = await import(pathToFileURL
 const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'roteador-home-'));
 process.env.HOME = TEST_HOME;
 process.env.USERPROFILE = TEST_HOME;
+// Rodando dentro do Claude Code, a sessão real vazaria para os scripts testados.
+delete process.env.CLAUDE_CODE_SESSION_ID;
+delete process.env.CLAUDE_SESSION_ID;
 
 const FIXTURE_V16 = path.join(REPO, 'scripts', 'tests', 'fixtures', 'config-v1.6.json');
 const cfg = JSON.parse(fs.readFileSync(FIXTURE_V16, 'utf8'));
@@ -906,4 +909,97 @@ test('instalador --dry-run na pasta do usuário: não escreve nada nem anuncia m
   assert.doesNotMatch(r.stdout, MUDOU_SETTINGS);
   assert.match(r.stdout, AVISO_HOME);
   fs.rmSync(h.base, { recursive: true, force: true });
+});
+
+// ---- v2.3.5: rótulo só com a família, trocas de modelo preservadas e sessão certa no escalonamento ----
+const { aplicarPerfilClaudeMax } = await import(pathToFileURL(path.join(ROUTER, 'claude-max.mjs')).href);
+
+function projetoCom(config) {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'roteador-235-'));
+  const router = path.join(proj, '.claude', 'router');
+  fs.mkdirSync(router, { recursive: true });
+  fs.writeFileSync(path.join(router, 'config.json'), JSON.stringify(config));
+  return {
+    proj,
+    router,
+    instalar: (...extra) => {
+      const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'install-router.mjs'), proj, '--no-key-check', ...extra], {
+        encoding: 'utf8',
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    },
+    tiers: () => JSON.parse(fs.readFileSync(path.join(router, 'config.json'), 'utf8')).tiers,
+    agente: (a) => fs.readFileSync(path.join(proj, '.claude', 'agents', `${a}.md`), 'utf8'),
+  };
+}
+
+test('v2.3.5 rótulos: só a família; o instalador migra rótulo publicado e respeita o personalizado', () => {
+  assert.deepEqual(tpl.tiers.map((t) => t.model_label), ['Haiku', 'Sonnet', 'Opus']);
+  assert.equal(aplicarPerfilClaudeMax(tpl).tiers[3].model_label, 'Fable');
+
+  const antigo = structuredClone(tpl);
+  antigo.tiers[0].model_label = 'Haiku 5.5';
+  antigo.tiers[1].model_label = 'Sonnet da equipe';
+  Object.assign(antigo.tiers[2], { model: 'sonnet', model_label: 'Opus 5.5' }); // troca antiga com rótulo errado
+  const p = projetoCom(antigo);
+  assert.match(p.instalar(), /rótulos de modelo rapido: Haiku 5\.5 → Haiku, profundo: Opus 5\.5 → Sonnet/);
+  assert.deepEqual(p.tiers().map((t) => t.model_label), ['Haiku', 'Sonnet da equipe', 'Sonnet']);
+  assert.match(p.agente('profundo'), /^model: sonnet$/m);
+  assert.match(p.agente('profundo'), /nível avancado \(Sonnet · /);
+  assert.doesNotMatch(p.instalar(), /rótulos de modelo/);
+  fs.rmSync(p.proj, { recursive: true, force: true });
+
+  // ID completo não é apelido: a versão no rótulo está certa e fica.
+  const fixo = structuredClone(tpl);
+  Object.assign(fixo.tiers[2], { model: 'claude-opus-5-5', model_label: 'Opus 5.5' });
+  const f = projetoCom(fixo);
+  f.instalar();
+  assert.equal(f.tiers()[2].model_label, 'Opus 5.5');
+  fs.rmSync(f.proj, { recursive: true, force: true });
+});
+
+test('v2.3.5 --aplicar-recomendados e --claude-max preservam o modelo trocado e o rótulo dele', () => {
+  const c = aplicarPerfilClaudeMax(tpl);
+  Object.assign(c.tiers[2], { model: 'sonnet', model_label: 'Sonnet' });
+  Object.assign(c.tiers[3], { model: 'opus', model_label: 'Opus', effort: 'max' });
+  const p = projetoCom(c);
+  const resumo = () => p.tiers().map((t) => [t.agent, t.model, t.model_label, t.effort].join(':'));
+  const esperado = ['rapido:haiku:Haiku:xhigh', 'padrao:sonnet:Sonnet:high', 'profundo:sonnet:Sonnet:high', 'arquiteto:opus:Opus:max'];
+  p.instalar('--aplicar-recomendados');
+  assert.deepEqual(resumo(), esperado);
+  p.instalar('--claude-max');
+  assert.deepEqual(resumo(), esperado);
+  assert.match(p.agente('arquiteto'), /^model: opus$/m);
+
+  // Desligar e ligar de novo volta ao padrão do perfil.
+  p.instalar('--sem-claude-max');
+  p.instalar('--claude-max');
+  assert.equal(resumo()[3], 'arquiteto:fable:Fable:high');
+  fs.rmSync(p.proj, { recursive: true, force: true });
+});
+
+test('v2.3.5 log-escalation: usa a sessão do Claude Code, não a última linha do log', () => {
+  const p = projetoCom({ ...tpl, max_escalations: 1 });
+  p.instalar();
+  const log = path.join(p.router, 'decisions.jsonl');
+  const linhas = [
+    { tipo: 'decisao', sessao: 'minha', subagente: 'rapido', origem: 'jev', preview: 'a' },
+    { tipo: 'decisao', sessao: 'outra', subagente: 'rapido', origem: 'jev', preview: 'b' },
+    { tipo: 'escalonamento', sessao: 'outra', de: 'rapido', subagente: 'padrao' },
+  ];
+  const escalar = (env, ...extra) => {
+    fs.writeFileSync(log, linhas.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const r = spawnSync(process.execPath, [path.join(p.router, 'log-escalation.mjs'), 'rapido', 'motivo', ...extra], {
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    });
+    return [r.stdout.trim(), lastEntry(p.proj).sessao];
+  };
+  // "outra" já gastou o limite dela; "minha" não.
+  assert.deepEqual(escalar({ CLAUDE_CODE_SESSION_ID: 'minha' }), ['padrao', 'minha']);
+  assert.deepEqual(escalar({ CLAUDE_SESSION_ID: 'minha' }), ['padrao', 'minha']); // nome antigo segue aceito
+  assert.deepEqual(escalar({ CLAUDE_CODE_SESSION_ID: 'outra' }, '--sessao', 'minha'), ['padrao', 'minha']);
+  assert.equal(escalar({ CLAUDE_CODE_SESSION_ID: 'outra' })[0], 'LIMITE');
+  fs.rmSync(p.proj, { recursive: true, force: true });
 });

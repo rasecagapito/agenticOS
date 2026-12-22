@@ -167,7 +167,7 @@ export function atualizarTask(file = DEFAULT_STATE_FILE, id, patch = {}) {
     task.ultima_falha = patch.falha.trim();
     const limite = task.tentativas >= task.max_tentativas;
     if (limite && state.claude_max && task.responsavel !== 'arquiteto') {
-      // Resgate automático pelo Fable 5.2 (1 tentativa final acima do Opus) antes de declarar bloqueio.
+      // Resgate automático pelo Fable (1 tentativa final acima do Opus) antes de declarar bloqueio.
       task.responsavel = 'arquiteto';
       task.max_tentativas += 1;
       task.etapa = 'pendente';

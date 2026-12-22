@@ -1,12 +1,12 @@
 # Procedimento: orquestrar (loop contínuo Spec-Driven Development)
 
 > Fonte única, provider-neutra. Conduz uma SPEC (pasta `specs/`) ou escopo completo do início ao fim
-> combinando coordenação em **`profundo` (Opus 5.5)** — ou **`arquiteto` (Fable 5.2)** em última instância
-> no perfil Claude Max — com execução paralela em **`rapido` (Haiku 5.5)** e **`padrao` (Sonnet 5)**.
+> combinando coordenação em **`profundo` (Opus)** — ou **`arquiteto` (Fable)** em última instância
+> no perfil Claude Max — com execução paralela em **`rapido` (Haiku)** e **`padrao` (Sonnet)**.
 
 ## Regra de modelo, cota e papel
-- O coordenador padrão é **`profundo` (Opus 5.5)** — nunca executar coordenação na recepção (Haiku) e nunca
-  queimar cota do **`arquiteto` (Fable 5.2)** com coordenação rotineira, salvo pedido explícito (`/orquestrar arquiteto`)
+- O coordenador padrão é **`profundo` (Opus)** — nunca executar coordenação na recepção (Haiku) e nunca
+  queimar cota do **`arquiteto` (Fable)** com coordenação rotineira, salvo pedido explícito (`/orquestrar arquiteto`)
   ou resgate automático quando uma task crítica exceder `max_tentativas` no perfil `--claude-max`.
 - Estado persistido em `.agentic-os/orquestracao.json`, gerido via `node .claude/router/orquestrar-estado.mjs`
   (ou via `${CLAUDE_PLUGIN_ROOT}/template/E-roteador/.claude/router/orquestrar-estado.mjs`).
@@ -31,17 +31,17 @@
 
 2. **Delegar em paralelo sem conflito**
    - Consultar `node .claude/router/orquestrar-estado.mjs next` para pegar apenas tasks com dependências satisfeitas e **`arquivos_alvo` disjuntos**.
-   - Tasks simples/mecânicas → **`rapido`** (Haiku 5.5, effort `xhigh`).
-   - Features, análises moderadas e integrações → **`padrao`** (Sonnet 5, effort `high`).
-   - Bugs difíceis/arquitetura → **`profundo`** (Opus 5.5, effort `high`).
+   - Tasks simples/mecânicas → **`rapido`** (Haiku, effort `xhigh`).
+   - Features, análises moderadas e integrações → **`padrao`** (Sonnet, effort `high`).
+   - Bugs difíceis/arquitetura → **`profundo`** (Opus, effort `high`).
    - Marcar cada task disparada com `etapa: "em_execucao"`.
 
 3. **Devolução pelo executor**
    - Ao concluir, o agente devolve ao coordenador `feito`, `verificacoes`, `pendencias`, **`como_testar`** e **`criterios_atendidos`**.
 
-4. **Validação pelo coordenador e auto-resgate Fable 5.2**
+4. **Validação pelo coordenador e auto-resgate Fable**
    - Atualizar para `etapa: "em_teste"` e rodar os testes reais contra os critérios da SPEC.
-   - **Falhou:** registrar `update <id> --json '{"falha":"<descrição objetiva>"}'`. Se atingir `max_tentativas` (3) em projeto com `--claude-max`, o motor **escalona automaticamente para `arquiteto` (Fable 5.2)** com +1 tentativa final de resgate antes de marcar `bloqueada`.
+   - **Falhou:** registrar `update <id> --json '{"falha":"<descrição objetiva>"}'`. Se atingir `max_tentativas` (3) em projeto com `--claude-max`, o motor **escalona automaticamente para `arquiteto` (Fable)** com +1 tentativa final de resgate antes de marcar `bloqueada`.
    - Passou: marcar `etapa: "aguardando_validacao"` (o motor já marca `- [x]` na SPEC em `specs/`). **Não parar para perguntar ao usuário entre tasks.**
 
 5. **Execução contínua até 100% + Parada única pré-`main`**

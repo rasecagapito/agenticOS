@@ -1,12 +1,12 @@
-// Perfil opt-in Claude Max: adiciona o 4º tier superior "arquiteto" (id: supremo, model: fable / Fable 5.2).
-// Protege a cota do Claude Max mantendo fallback_tier em "avancado" (profundo / Opus 5.5) e piso rigoroso.
+// Perfil opt-in Claude Max: adiciona o 4º tier superior "arquiteto" (id: supremo, model: fable).
+// Protege a cota do Claude Max mantendo fallback_tier em "avancado" (profundo / Opus) e piso rigoroso.
 
 export const CLAUDE_MAX_TIER = {
   id: 'supremo',
   nivel: 'fronteira',
   agent: 'arquiteto',
   model: 'fable',
-  model_label: 'Fable 5.2',
+  model_label: 'Fable',
   effort: 'high',
   aliases: ['fable'],
 };
@@ -41,7 +41,11 @@ export function aplicarPerfilClaudeMax(cfg) {
   next.tiers = Array.isArray(next.tiers) ? next.tiers : [];
   const idx = next.tiers.findIndex((t) => t.id === 'supremo' || t.agent === 'arquiteto');
   if (idx === -1) next.tiers.push({ ...CLAUDE_MAX_TIER });
-  else next.tiers[idx] = { ...CLAUDE_MAX_TIER };
+  else {
+    // Reaplicar o perfil não desfaz a escolha do usuário (modelo, rótulo, esforço).
+    const { id, nivel, agent } = CLAUDE_MAX_TIER;
+    next.tiers[idx] = { ...CLAUDE_MAX_TIER, ...next.tiers[idx], id, nivel, agent };
+  }
 
   next.agent_criteria = next.agent_criteria && typeof next.agent_criteria === 'object' ? next.agent_criteria : {};
   next.agent_criteria.arquiteto = { ...CLAUDE_MAX_CRITERIA };

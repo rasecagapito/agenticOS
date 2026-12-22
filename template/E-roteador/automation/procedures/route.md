@@ -13,7 +13,7 @@ Sem bloco (prefixo `!` = modo bash, `/` = comando, ou roteador desligado) → at
 | básico | simples | mudança pequena e localizada |
 | intermediário | rotina | funcionalidade comum, complexidade moderada |
 | avançado | difícil | causa desconhecida, mudança ampla, arquitetura, maior risco |
-| supremo *(opt-in `--claude-max`)* | fronteira | arquitetura cross-sistema crítica, SPEC fundacional complexa, resgate (`arquiteto` / Fable 5.2) |
+| supremo *(opt-in `--claude-max`)* | fronteira | arquitetura cross-sistema crítica, SPEC fundacional complexa, resgate (`arquiteto` / Fable) |
 
 Agente e modelo de cada tier vivem em `.claude/router/config.json`. Dois modos (`decision_mode`):
 - `jev` (padrão): o classificador **escolhe o subagente**; só confiança < limiar sobe um nível.

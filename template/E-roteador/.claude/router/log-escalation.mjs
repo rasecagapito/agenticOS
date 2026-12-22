@@ -25,7 +25,9 @@ if (!cfg || !atual) {
   process.exit(1);
 }
 
-const sessaoEfetiva = sessao || process.env.CLAUDE_SESSION_ID || lastLog()?.sessao || null;
+// CLAUDE_CODE_SESSION_ID é a variável do Claude Code (igual ao session_id do gancho); CLAUDE_SESSION_ID é o nome antigo.
+const sessaoEfetiva =
+  sessao || process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || lastLog()?.sessao || null;
 
 // Escalonamentos da mesma sessão desde a última decisão não-envelope dela.
 let count = 0;

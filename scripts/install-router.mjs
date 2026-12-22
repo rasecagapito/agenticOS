@@ -144,7 +144,7 @@ if (localCfg && APLICAR_REC) {
     const porAgente = new Map(tplCfg.tiers.map((t) => [t.agent, t]));
     merged.tiers = (merged.tiers || tplCfg.tiers).map((t) => {
       const ref = porAgente.get(t.agent);
-      return ref ? { ...t, model_label: ref.model_label, effort: t.effort ?? ref.effort } : t;
+      return ref ? { ...t, effort: t.effort ?? ref.effort } : t; // rótulo: ver ROTULOS_PUBLICADOS
     });
   }
   note('config.json: recomendados v2.2+ aplicados (critérios, noul paralelos, rules, state_command, retries, effort)');
@@ -154,8 +154,21 @@ if (SEM_CLAUDE_MAX) {
   note('config.json: perfil Claude Max desativado (3 tiers padrão)');
 } else if (CLAUDE_MAX || (APLICAR_REC && merged.plan_tier === 'max')) {
   merged = aplicarPerfilClaudeMax(merged);
-  if (CLAUDE_MAX) note('config.json: perfil Claude Max ativado (4º tier arquiteto / Fable 5.2)');
+  if (CLAUDE_MAX) note('config.json: perfil Claude Max ativado (4º tier arquiteto / Fable)');
 }
+// Rótulo = só a família do modelo, que não envelhece. Troca apenas rótulo que o template já publicou (ou
+// ausente), sempre pela família do modelo em uso. Rótulo personalizado e modelo com ID completo ficam.
+const FAMILIA = { haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus', fable: 'Fable' };
+const ROTULOS_PUBLICADOS = ['Haiku', 'Haiku 5.5', 'Sonnet', 'Sonnet 5', 'Opus', 'Opus 5.5', 'Fable', 'Fable 5.2'];
+const rotulosNovos = [];
+merged.tiers = merged.tiers.map((t) => {
+  const familia = FAMILIA[t.model];
+  if (!familia || t.model_label === familia) return t;
+  if (t.model_label && !ROTULOS_PUBLICADOS.includes(t.model_label)) return t;
+  rotulosNovos.push(`${t.agent}: ${t.model_label ?? '(sem rótulo)'} → ${familia}`);
+  return { ...t, model_label: familia };
+});
+if (rotulosNovos.length) note(`config.json: rótulos de modelo ${rotulosNovos.join(', ')}`);
 if (!localCfg && (!merged.domain_summary || !String(merged.domain_summary).trim())) {
   for (const rel of ['context/produto.md', 'context/stack.md']) {
     const p = path.join(DEST, rel);
