@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { decide, extractPedido, isBypass, isEnvelope, isOrquestrarCommand, matchContinuacao, matchRule, orquestrarTarget, parseOverride } from './decide.mjs';
-import { appendLog, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, readEnvKey, runStateCommand, summaryMaxChars } from './lib.mjs';
+import { appendLog, esperarEncerramento, keyWarnedThisSession, loadConfig, previousDecision, projectSummary, readEnvKey, restanteDoGancho, runStateCommand, summaryMaxChars } from './lib.mjs';
 
 const readStdin = () =>
   new Promise((resolve) => {
@@ -96,14 +96,16 @@ function compactAnswer(a) {
 const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504, 529]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function classify(cfg, pedido, anterior = null, situacao = null) {
+export async function classify(cfg, pedido, anterior = null, situacao = null, restante = () => Infinity) {
   const c = cfg.classifier;
   const key = readEnvKey(c.api_key_env);
   if (!key) throw new Error(`sem ${c.api_key_env}`);
   const state = buildState(cfg, pedido, anterior, situacao);
   const questions = buildQuestions(cfg, !!anterior);
   const body = JSON.stringify({ model: c.model, state, questions });
-  const timeoutMs = c.timeout_ms || 5000;
+  const pedidoMs = c.timeout_ms || 5000;
+  const timeoutMs = Math.min(pedidoMs, restante());
+  const estouro = timeoutMs < pedidoMs ? `prazo do gancho (sobraram ${timeoutMs}ms)` : `timeout ${timeoutMs}ms`;
   const maxRetries = Math.max(0, Number(c.retries ?? 1) || 0);
   const retryDelay = Math.max(0, Number(c.retry_delay_ms ?? 250) || 0);
   const deadline = Date.now() + timeoutMs;
@@ -112,7 +114,7 @@ export async function classify(cfg, pedido, anterior = null, situacao = null) {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
-      lastErr = new Error(`timeout ${timeoutMs}ms`);
+      lastErr = new Error(estouro);
       break;
     }
     const ctrl = new AbortController();
@@ -147,7 +149,7 @@ export async function classify(cfg, pedido, anterior = null, situacao = null) {
       return { nivel: n.choice, confianca: n.confidence ?? null, risco: r, ...ex };
     } catch (e) {
       const isAbort = e.name === 'AbortError';
-      lastErr = new Error(isAbort ? `timeout ${timeoutMs}ms` : e.message);
+      lastErr = new Error(isAbort ? estouro : e.message);
       const canRetry =
         attempt < maxRetries &&
         !isAbort &&
@@ -195,6 +197,9 @@ export function envelopeLine(t) {
   );
 }
 
+// Espera a saída ser entregue: o processo encerra logo depois.
+const emitir = (out) => new Promise((r) => process.stdout.write(JSON.stringify(out), () => r()));
+
 async function main() {
   const cfg = loadConfig();
   if (!cfg) return;
@@ -225,11 +230,9 @@ async function main() {
       jev_ms: 0,
     });
     if (t) {
-      process.stdout.write(
-        JSON.stringify({
-          hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: envelopeLine(t) },
-        }),
-      );
+      await emitir({
+        hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: envelopeLine(t) },
+      });
     }
     return;
   }
@@ -251,13 +254,14 @@ async function main() {
   if (!semJev) {
     try {
       let situacao = null;
+      const restante = () => restanteDoGancho(cfg);
       if (cfg.state_command) {
-        const r = await runStateCommand(cfg.state_command);
+        const r = await runStateCommand(cfg.state_command, undefined, restante());
         if (r?.situacao) situacao = r.situacao;
         else if (r?.erro) stateErro = r.erro;
       }
       const anterior = cfg.context_previous === false ? null : prev;
-      cls = await classify(cfg, pedido, anterior, situacao);
+      cls = await classify(cfg, pedido, anterior, situacao, restante);
     } catch (e) {
       erro = e.message;
     }
@@ -307,7 +311,8 @@ async function main() {
 
   const out = { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: contextLine(d, cls) } };
   if (avisar) out.systemMessage = keyWarning(cfg, chave, d);
-  process.stdout.write(JSON.stringify(out));
+  await emitir(out);
+  await esperarEncerramento();
 }
 
 export const KEY_URL = 'https://console.typesafe.ai/keys';
@@ -332,5 +337,6 @@ export function keyWarning(cfg, chave, d) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(() => process.exit(0));
+  // Encerra ao terminar: conexão ou processo filho pendente não pode segurar o gancho até o limite do settings.
+  main().catch(() => {}).finally(() => process.exit(0));
 }

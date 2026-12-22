@@ -306,7 +306,7 @@ test('e2e: instalador + hook + log + statusline', async (t) => {
 
 const { buildQuestions, buildState, LEGACY_INSTRUCTIONS } = await import(pathToFileURL(path.join(ROUTER, 'route.mjs')).href);
 const { matchRule, matchContinuacao } = await import(pathToFileURL(path.join(ROUTER, 'decide.mjs')).href);
-const { runStateCommand, parseSituacao } = await import(pathToFileURL(path.join(ROUTER, 'lib.mjs')).href);
+const { esperarEncerramento, runStateCommand, parseSituacao } = await import(pathToFileURL(path.join(ROUTER, 'lib.mjs')).href);
 
 test('v1.7 retrocompat: config v1.6 → mesma decisão e mesmas perguntas', () => {
   const casos = [
@@ -461,6 +461,7 @@ test('v1.7 state_command: ok, timeout, JSON inválido, não-objeto, saída != 0'
   const lento = { ...script('lento.mjs', 'setTimeout(() => console.log("{}"), 60000)'), timeout_ms: 300 };
   assert.deepEqual(await runStateCommand(lento, dir), { erro: 'timeout 300ms' });
   assert.ok(Date.now() - t0 < 30000, 'timeout não pode bloquear');
+  await esperarEncerramento(30000); // o processo encerrado ainda segura a pasta temporária
   assert.deepEqual(await runStateCommand(script('ruim.mjs', 'console.log("nao json")'), dir), { erro: 'json invalido' });
   assert.deepEqual(await runStateCommand(script('arr.mjs', 'console.log("[1,2]")'), dir), { erro: 'json nao e objeto' });
   assert.deepEqual(await runStateCommand(script('falha.mjs', 'process.exit(3)'), dir), { erro: 'saida 3' });
@@ -1001,5 +1002,82 @@ test('v2.3.5 log-escalation: usa a sessão do Claude Code, não a última linha 
   assert.deepEqual(escalar({ CLAUDE_SESSION_ID: 'minha' }), ['padrao', 'minha']); // nome antigo segue aceito
   assert.deepEqual(escalar({ CLAUDE_CODE_SESSION_ID: 'outra' }, '--sessao', 'minha'), ['padrao', 'minha']);
   assert.equal(escalar({ CLAUDE_CODE_SESSION_ID: 'outra' })[0], 'LIMITE');
+  fs.rmSync(p.proj, { recursive: true, force: true });
+});
+
+// ---- v2.3.6: prazo total do gancho ----
+const lib = await import(pathToFileURL(path.join(ROUTER, 'lib.mjs')).href);
+
+// Projeto instalado, sem state_command, com um Jev falso que escolhe `escolha`.
+async function projetoV24(t, { escolha = 'profundo', cfg: extra = {}, responder = true } = {}) {
+  const p = projetoCom({ ...tpl, ...extra });
+  p.instalar();
+  const srv = await mockJev((req, body, res) => {
+    if (!responder) return; // nunca responde
+    const subagente = { type: 'choice', choice: escolha, probabilities: { [escolha]: 0.9 }, confidence: 0.9 };
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ answers: { subagente } }));
+  });
+  t.after(async () => {
+    srv.closeAllConnections();
+    srv.close();
+    for (let i = 0; i < 60; i++) {
+      try {
+        return fs.rmSync(p.proj, { recursive: true, force: true });
+      } catch {
+        await new Promise((r) => setTimeout(r, 250)); // no Windows, processo que acabou de sair ainda segura a pasta
+      }
+    }
+  });
+  const f = path.join(p.router, 'config.json');
+  p.config = (mudar) => {
+    const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+    mudar(c);
+    fs.writeFileSync(f, JSON.stringify(c));
+  };
+  p.config((c) => {
+    c.classifier.endpoint = `http://127.0.0.1:${srv.address().port}/`;
+    if (!('state_command' in extra)) c.state_command = null;
+  });
+  // Devolve o texto injetado na conversa ('' quando o gancho não diz nada).
+  p.dizer = async (prompt, sessao, env = { TYPESAFE_API_KEY: 'k' }) => {
+    const out = await runHook(p.proj, prompt, env, sessao);
+    return out ? JSON.parse(out).hookSpecificOutput.additionalContext : '';
+  };
+  return p;
+}
+
+test('v2.3.6 prazo: conta do início do processo e aceita prazo_gancho_ms', () => {
+  assert.equal(lib.restanteDoGancho({}, 0), 7500);
+  assert.equal(lib.restanteDoGancho({}, 2000), 5500);
+  assert.equal(lib.restanteDoGancho({}, 9000), 0);
+  assert.equal(lib.restanteDoGancho({ prazo_gancho_ms: 20000 }, 2000), 18000);
+  assert.equal(lib.restanteDoGancho({ prazo_gancho_ms: 'x' }, 0), 7500);
+});
+
+test('v2.3.6 prazo: state_command e classificador travados → responde com o fallback e encerra', async (t) => {
+  const p = await projetoV24(t, {
+    responder: false,
+    cfg: { prazo_gancho_ms: 4000, state_command: { cmd: `"${process.execPath}" -e "setTimeout(() => {}, 10000)"`, timeout_ms: 1500 } },
+  });
+  const t0 = Date.now();
+  const texto = await p.dizer('investigue o erro no cadastro', 's1');
+  const ms = Date.now() - t0;
+  assert.ok(ms < 9000, `o gancho levou ${ms} ms`); // sem o prazo: 1500 + 5000 + taskkill, e a conexão segura o processo
+  assert.match(texto, /classificador indisponível → delegar a subagent_type="profundo"/);
+  const e = lastEntry(p.proj);
+  assert.equal(e.origem, 'fallback');
+  assert.match(e.erro, /^prazo do gancho \(sobraram \d+ms\)$/);
+  assert.equal(e.state_command_falhou, 'timeout 1500ms');
+});
+
+test('v2.3.6 instalador: avisa quando o limite do gancho no settings é curto para o prazo interno', () => {
+  const p = projetoCom(tpl);
+  p.instalar();
+  assert.doesNotMatch(p.instalar(), /tem limite de/); // 10 s, o padrão, basta
+  const f = path.join(p.proj, '.claude', 'settings.json');
+  const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+  s.hooks.UserPromptSubmit[0].hooks[0].timeout = 5;
+  fs.writeFileSync(f, JSON.stringify(s));
+  assert.match(p.instalar(), /o gancho do roteador tem limite de 5 s, curto para o prazo interno de 7500 ms/);
   fs.rmSync(p.proj, { recursive: true, force: true });
 });

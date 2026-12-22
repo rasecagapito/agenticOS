@@ -24,7 +24,7 @@ const DEST = path.resolve(args.find((a) => !a.startsWith('--')) || process.cwd()
 const { aplicarPerfilClaudeMax, removerPerfilClaudeMax } = await import(
   new URL('./claude-max.mjs', new URL('../template/E-roteador/.claude/router/', import.meta.url)).href
 );
-const { readEnvKey } = await import(
+const { PRAZO_GANCHO_MS, readEnvKey } = await import(
   new URL('./lib.mjs', new URL('../template/E-roteador/.claude/router/', import.meta.url)).href
 );
 const VERSION = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
@@ -218,6 +218,18 @@ const globalHook = ['settings.json', 'settings.local.json']
     const t = JSON.stringify(h).replace(/\\\\/g, '/');
     return t.includes('CLAUDE_PROJECT_DIR') && t.includes('router/route.mjs');
   });
+
+// Limite do gancho no settings menor que o prazo interno: o Claude Code cancela antes de o roteador responder.
+const ganchoEmUso =
+  globalHook ??
+  (readJson(path.join(DEST, '.claude', 'settings.json'), {}).hooks?.UserPromptSubmit ?? []).flatMap((g) => g.hooks ?? []).find(ehRota);
+const prazoGancho = Number(merged.prazo_gancho_ms) || PRAZO_GANCHO_MS;
+if (ganchoEmUso?.timeout && ganchoEmUso.timeout * 1000 < prazoGancho + 2000) {
+  note(
+    `settings: o gancho do roteador tem limite de ${ganchoEmUso.timeout} s, curto para o prazo interno de ${prazoGancho} ms. ` +
+      'Aumente o limite no settings ou reduza prazo_gancho_ms no config.json.',
+  );
+}
 
 if (DEST_E_HOME) {
   // Na home, o "gancho do projeto" É o gancho global e o model vale para todas as sessões: não mexer (seções 4 e 5).

@@ -160,6 +160,12 @@ quando houver. Statusline: `roteador: regra:prd → profundo (Opus)`, `roteador:
 | `!comando` | modo bash do Claude Code — nunca chega ao modelo nem ao hook |
 | `/comando` | slash commands passam sem roteamento |
 
+## Prazo do gancho (v2.3.6)
+
+O gancho responde em até **7,5 s**, contados do início do processo, somando `state_command` e classificador. Esgotado o
+prazo, vale o `fallback_tier` e o log registra `prazo do gancho`. Se você aumentou `classifier.timeout_ms` ou o limite do
+gancho no `settings.json`, ajuste `prazo_gancho_ms` no `config.json`, sempre pelo menos 2 s abaixo do limite do gancho.
+
 ## Peças instaladas no projeto
 
 | Arquivo | Papel |

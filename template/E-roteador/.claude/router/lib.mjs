@@ -182,12 +182,26 @@ export function projectSummary(cfg, max = summaryMaxChars(cfg) || 4000) {
   return parts.join('\n\n') || 'Projeto sem descrição disponível.';
 }
 
+// Prazo total do gancho, contado do início do processo Node. Menor que o limite do settings (10 s): sem isso, o
+// Claude Code cancela o gancho e a mensagem fica sem bloco e sem linha no log. `prazo_gancho_ms` no config muda o valor.
+export const PRAZO_GANCHO_MS = 7500;
+export function restanteDoGancho(cfg, decorrido = process.uptime() * 1000) {
+  const prazo = Number(cfg?.prazo_gancho_ms) > 0 ? Number(cfg.prazo_gancho_ms) : PRAZO_GANCHO_MS;
+  return Math.max(0, Math.round(prazo - decorrido));
+}
+
+// Encerramento do state_command estourado (taskkill, no Windows). Corre junto com o classificador; o gancho só
+// espera por ele no fim, e no máximo `ms`: sair antes deixaria processo órfão.
+let encerramento = Promise.resolve();
+export const esperarEncerramento = (ms = 1000) =>
+  Promise.race([encerramento, new Promise((r) => setTimeout(r, ms).unref())]);
+
 // state_command: { cmd, timeout_ms } executado na raiz do projeto. stdout deve ser um objeto JSON.
 // Nunca bloqueia: falha, timeout ou JSON inválido → { erro } (o hook segue sem `situacao`).
-export function runStateCommand(sc, cwd = PROJECT_DIR) {
+export function runStateCommand(sc, cwd = PROJECT_DIR, limiteMs = Infinity) {
   return new Promise((resolve) => {
     if (!sc || typeof sc.cmd !== 'string' || !sc.cmd.trim()) return resolve(null);
-    const ms = sc.timeout_ms ?? 1500;
+    const ms = Math.min(sc.timeout_ms ?? 1500, limiteMs);
     let out = '';
     let done = false;
     let child;
@@ -206,9 +220,12 @@ export function runStateCommand(sc, cwd = PROJECT_DIR) {
     const win = process.platform === 'win32';
     const timer = setTimeout(() => {
       try {
-        // No Windows, taskkill síncrono garante que o diretório/processos filhos sejam liberados antes de resolver.
+        // No Windows, taskkill encerra a árvore. Sem bloquear: com a máquina carregada ele leva 1 a 2 s.
         if (win && child?.pid) {
-          spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+          encerramento = new Promise((r) => {
+            const k = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+            k.on('error', r).on('close', r);
+          });
         } else if (child?.pid) {
           process.kill(-child.pid, 'SIGKILL');
         }
