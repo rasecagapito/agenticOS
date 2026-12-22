@@ -1,3 +1,17 @@
+# Agentic OS v2.3.6 (painel 1.3.2)
+
+- **O que estava errado:** o gancho do roteador tem 10 s para responder, mas os tempos de `state_command` (1,5 s), do encerramento dele no Windows e do classificador (5 s) eram contados em separado. Com a máquina carregada, a soma podia passar do limite: o Claude Code cancelava o gancho e a mensagem seguia sem o bloco `ROTEADOR` e sem linha no log. Um cancelamento assim foi visto em uso real, aos 11,3 s; qual das etapas o causou não foi confirmado.
+- **O que mudou:**
+  - O gancho tem um prazo único de **7,5 s**, contado do início do processo e dividido entre `state_command` e classificador. Esgotado o prazo, o pedido vai para o `fallback_tier` (padrão: `profundo`) e o log registra `prazo do gancho`.
+  - Encerrar um `state_command` travado não segura mais a resposta, e o gancho termina logo depois de responder.
+  - A chave opcional `prazo_gancho_ms`, no `config.json`, muda o prazo.
+  - O instalador avisa quando o limite do gancho no `settings.json` é curto para o prazo (menos de 2 s de folga). Ele não altera esse limite.
+- **O que continua fora do alcance:** o tempo antes de o Node iniciar e uma chamada do sistema que trave o processo. Nesses casos o gancho ainda pode ser cancelado.
+- **Quem precisa agir:**
+  - **Todos que usam o roteador:** atualize o plugin (`claude plugin marketplace update agentic-os` e `claude plugin update agentic-os@agentic-os`) e rode `/router-update` em cada projeto. O `config.json` é preservado.
+  - **Quem aumentou `classifier.timeout_ms` acima de 5 s:** o classificador agora é interrompido pelo prazo total. Para dar mais tempo, aumente `prazo_gancho_ms` e mantenha o limite do gancho no `settings.json` pelo menos 2 s acima dele.
+  - **Quem usa limite de gancho menor que 9,5 s** (por exemplo, em um gancho global próprio): aumente o limite ou reduza `prazo_gancho_ms`.
+
 # Agentic OS v2.3.5 (painel 1.3.2)
 
 - **O que estava errado:**
