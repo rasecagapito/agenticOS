@@ -1,3 +1,14 @@
+# Agentic OS v2.3.7 (painel 1.3.2)
+
+- **O que estava errado:** na 2.3.6, o gancho do roteador forçava o encerramento logo depois de ler a resposta do classificador. No Windows com Node 25.2.0, isso abortava o processo (falha de asserção do Node, código 3221226505): 40 vezes em 40 execuções. O JSON com o bloco `ROTEADOR` saía inteiro antes disso. Se o Claude Code descarta a resposta de um gancho que termina com esse código não foi medido. Com Node 22.24.0 e 24.24.0 a falha não apareceu.
+- **O que mudou:**
+  - O gancho termina sozinho depois de responder. Um timer de 200 ms encerra só se algo pendente o mantiver vivo, como uma conexão que não completa. Na mesma versão do Node, foram 0 abortos em 60 execuções.
+  - Os testes do roteador agora conferem o código de saída e a saída de erro do gancho.
+- **O que não mudou:** o prazo de 7,5 s, a escolha do executor e o `config.json`.
+- **Quem precisa agir:**
+  - **Quem instalou o roteador da 2.3.6:** atualize o plugin (`claude plugin marketplace update agentic-os` e `claude plugin update agentic-os@agentic-os`) e rode `/router-update` em cada projeto. O `config.json` é preservado.
+  - **Quem ainda está em versão anterior:** atualize direto para a 2.3.7 e leia também as notas da 2.3.6.
+
 # Agentic OS v2.3.6 (painel 1.3.2)
 
 - **O que estava errado:** o gancho do roteador tem 10 s para responder, mas os tempos de `state_command` (1,5 s), do encerramento dele no Windows e do classificador (5 s) eram contados em separado. Com a máquina carregada, a soma podia passar do limite: o Claude Code cancelava o gancho e a mensagem seguia sem o bloco `ROTEADOR` e sem linha no log. Um cancelamento assim foi visto em uso real, aos 11,3 s; qual das etapas o causou não foi confirmado.

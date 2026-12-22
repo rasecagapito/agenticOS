@@ -107,7 +107,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
 <div class="layout">
 <nav class="toc" aria-label="Sumário">
   <div class="brand">Agentic OS</div>
-  <div class="ver">Guia completo · v2.3.6</div>
+  <div class="ver">Guia completo · v2.3.7</div>
   <div class="links">
     <div class="grp">Entender</div>
     <a href="#oque">1. O que é</a>
@@ -137,7 +137,7 @@ footer{color:var(--muted);font-size:13.5px;text-align:center;margin-top:30px}
   <p class="lead">Um jeito de organizar os arquivos do seu projeto para que a IA (Claude, Codex, Gemini…) lembre o que já foi feito, siga regras, trabalhe com especialistas e use o modelo certo para cada tarefa.</p>
   <div class="pills">
     <span class="pill">Plugin para Claude Code e Codex</span>
-    <span class="pill">Versão 2.3.6</span>
+    <span class="pill">Versão 2.3.7</span>
     <span class="pill">Funciona em qualquer projeto</span>
     <span class="pill">Tudo opcional e por camadas</span>
   </div>
@@ -498,6 +498,7 @@ claude plugin update agentic-os@agentic-os</code></pre>
   <h3>Histórico recente</h3>
   <div class="tablewrap"><table>
     <tr><th>Versão</th><th>Principal novidade</th></tr>
+    <tr><td>2.3.7</td><td>Correção: no Windows com Node 25.2.0, o gancho do roteador da 2.3.6 abortava ao encerrar (código 3221226505), depois de já ter escrito a resposta inteira. Agora ele termina sozinho; um timer de 200 ms encerra só se algo pendente o mantiver vivo. Rode <code>/router-update</code> em cada projeto.</td></tr>
     <tr><td>2.3.6</td><td>Correção: o gancho do roteador passa a ter um prazo total de 7,5 s e responde com o executor reserva (<code>fallback_tier</code>) antes de o Claude Code cancelá-lo, o que deixava a mensagem sem roteamento quando a máquina estava carregada. A chave opcional <code>prazo_gancho_ms</code> muda o valor; quem aumentou <code>classifier.timeout_ms</code> acima de 5 s precisa ajustá-la. O instalador avisa se o limite do gancho no <code>settings.json</code> for curto. Rode <code>/router-update</code> em cada projeto.</td></tr>
     <tr><td>2.3.5</td><td>Correções no roteador: rótulos de modelo só com a família (Haiku, Sonnet, Opus, Fable), ajustados ao modelo em uso quando você roda <code>/router-update</code>; <code>--claude-max</code> e <code>--aplicar-recomendados</code> preservam o modelo e o esforço escolhidos para o arquiteto; e o escalonamento é contado na conversa certa quando há mais de uma aberta no projeto. Uma troca de modelo já desfeita não é restaurada: confira <code>model</code> em <code>.claude/router/config.json</code>.</td></tr>
     <tr><td>2.3.4</td><td>Correção: quando o destino do instalador do roteador é a própria pasta do usuário, <code>settings.json</code> e <code>settings.local.json</code> globais não são mais alterados (<code>model</code>, ganchos e <code>statusLine</code> ficam como estão). Quem já rodou <code>/router-update</code> ali em versão anterior deve conferir <code>model</code> e o gancho <code>UserPromptSubmit</code> em <code>~/.claude/settings.json</code>: a correção não restaura o que foi alterado.</td></tr>
