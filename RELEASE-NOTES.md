@@ -1,3 +1,10 @@
+# Agentic OS v2.3.4 (painel 1.3.2)
+
+- **O que estava errado (`install-router.mjs`):** quando o destino do instalador do roteador era a própria pasta do usuário, o `settings.json` "do projeto" e o global eram o mesmo arquivo. O instalador removia o gancho global do roteador como se fosse duplicado, o que desligava o roteador nos projetos que dependem dele, e gravava o modelo da recepção (Haiku por padrão) como `model` de todas as sessões. O `/router-update` instalado em `~/.claude` caía nesse caso.
+- **O que mudou:** nesse destino, `settings.json` e `settings.local.json` não são mais alterados (`model`, ganchos e `statusLine` ficam como estão) e o instalador avisa na saída, inclusive quando não encontra o gancho global do roteador. O restante da instalação continua sendo atualizado, e em projetos comuns nada muda.
+- **Quem precisa agir:** quem já instalou ou atualizou o roteador na pasta do usuário com uma versão anterior deve conferir, em `~/.claude/settings.json`, o `model` e o gancho `UserPromptSubmit` que chama `${CLAUDE_PROJECT_DIR}/.claude/router/route.mjs`. A correção não restaura o que já foi alterado; o ajuste é manual. Quem só usa o roteador dentro de projetos não precisa fazer nada além da atualização normal.
+- **Antes de rodar `/router-update` na pasta do usuário:** atualize o plugin para a 2.3.4 (`claude plugin marketplace update agentic-os` e `claude plugin update agentic-os@agentic-os`), porque o comando usa o instalador da versão do plugin que está na máquina.
+
 # Agentic OS v2.3.3 (painel 1.3.2) — Validada em uso real
 
 - **Status de validação (2026-12-13):** validada em operação real no Windows/Cursor com override natural registrando `manual → arquiteto (Fable 5.2)` e contabilizando `arquiteto` corretamente no painel `1.3.2`, mantendo a recepção em `Haiku 5.5 Extra high`.
