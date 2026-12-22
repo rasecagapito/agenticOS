@@ -6,6 +6,7 @@
 //  - Faz merge de .claude/settings.json (model + hook) e .claude/settings.local.json (statusLine),
 //    sem apagar hooks/permissões existentes. Upsert do bloco do roteador no CLAUDE.md.
 //  - Se um gancho global do usuário já roda o route.mjs do projeto, não duplica (e remove o do projeto).
+//  - Se o destino é a pasta do usuário, não toca em settings.json nem settings.local.json (ali são globais).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -54,6 +55,16 @@ if (!fs.existsSync(DEST) || !fs.statSync(DEST).isDirectory()) {
   console.error(`Pasta do projeto não existe: ${DEST}`);
   process.exit(1);
 }
+
+// Destino = pasta do usuário? Compara caminhos reais (links, nomes curtos, barras) e, no Windows, sem caixa.
+const caminhoReal = (p) => {
+  let r = path.resolve(p);
+  try {
+    r = fs.realpathSync.native(r);
+  } catch {}
+  return process.platform === 'win32' ? r.toLowerCase() : r;
+};
+const DEST_E_HOME = caminhoReal(DEST) === caminhoReal(os.homedir());
 
 // 0. Aviso antes de tudo: sem a chave do Jev, a decisão vai para o fallback (padrão: Opus).
 {
@@ -184,14 +195,6 @@ if (!DRY) {
   }
 } else note(`agentes (dry-run): ${merged.tiers.map((t) => t.agent).join(', ')}`);
 
-// 4. settings.json (compartilhado): sessão principal em haiku + hook UserPromptSubmit
-const setRel = path.join('.claude', 'settings.json');
-const settings = readJson(path.join(DEST, setRel), {});
-const recepcao = merged.tiers[0].model;
-if (settings.model !== recepcao) {
-  note(`settings.json: model ${settings.model ?? '(padrão)'} → ${recepcao} (sessão principal = recepção)`);
-  settings.model = recepcao;
-}
 const ehRota = (h) => JSON.stringify(h).replace(/\\\\/g, '/').includes('router/route.mjs');
 // Gancho global de usuário que já roda o route.mjs de qualquer projeto.
 // Com ele, o gancho do projeto faria cada mensagem rodar o roteador 2x (log e chamadas ao Jev em dobro).
@@ -202,46 +205,63 @@ const globalHook = ['settings.json', 'settings.local.json']
     const t = JSON.stringify(h).replace(/\\\\/g, '/');
     return t.includes('CLAUDE_PROJECT_DIR') && t.includes('router/route.mjs');
   });
-const ups = settings.hooks?.UserPromptSubmit ?? [];
-if (globalHook) {
-  if (ups.some((g) => (g.hooks ?? []).some(ehRota))) {
-    settings.hooks.UserPromptSubmit = ups
-      .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !ehRota(h)) }))
-      .filter((g) => g.hooks.length);
-    if (!settings.hooks.UserPromptSubmit.length) delete settings.hooks.UserPromptSubmit;
-    if (!Object.keys(settings.hooks).length) delete settings.hooks;
-    note('settings.json: gancho do projeto removido (duplicava o gancho global do usuário)');
-  } else note('settings.json: gancho não adicionado (o gancho global do usuário já roda o roteador)');
-} else if (!ups.some((g) => (g.hooks ?? []).some(ehRota))) {
-  settings.hooks ??= {};
-  settings.hooks.UserPromptSubmit = [
-    ...ups,
-    {
-      hooks: [
-        {
-          type: 'command',
-          command: 'node',
-          args: ['${CLAUDE_PROJECT_DIR}/.claude/router/route.mjs'],
-          timeout: 10,
-        },
-      ],
-    },
-  ];
-}
-write(setRel, JSON.stringify(settings, null, 2) + '\n');
 
-// 5. settings.local.json (máquina): statusLine com caminho absoluto (barras normais p/ Git Bash)
-const locRel = path.join('.claude', 'settings.local.json');
-const local = readJson(path.join(DEST, locRel), {});
-const shared = settings.statusLine?.command;
-const slCmd = `node "${path.join(DEST, '.claude', 'router', 'statusline.mjs').replace(/\\/g, '/')}"`;
-if (shared && !shared.includes('router/statusline.mjs')) {
-  note(`statusLine: projeto já tem uma própria em settings.json — mantida. Para o indicador, use: ${slCmd}`);
-} else if (local.statusLine?.command && !local.statusLine.command.includes('router/statusline.mjs')) {
-  note(`statusLine: settings.local.json já tem uma própria — mantida. Para o indicador, use: ${slCmd}`);
+if (DEST_E_HOME) {
+  // Na home, o "gancho do projeto" É o gancho global e o model vale para todas as sessões: não mexer (seções 4 e 5).
+  note('settings: o destino é a pasta do usuário; model, ganchos e statusLine globais mantidos como estão');
+  if (!globalHook) {
+    note('settings: nenhum gancho global do roteador (com CLAUDE_PROJECT_DIR) encontrado; nada foi acrescentado');
+  }
 } else {
-  local.statusLine = { type: 'command', command: slCmd };
-  write(locRel, JSON.stringify(local, null, 2) + '\n');
+  // 4. settings.json (compartilhado): sessão principal em haiku + hook UserPromptSubmit
+  const setRel = path.join('.claude', 'settings.json');
+  const settings = readJson(path.join(DEST, setRel), {});
+  const recepcao = merged.tiers[0].model;
+  if (settings.model !== recepcao) {
+    note(`settings.json: model ${settings.model ?? '(padrão)'} → ${recepcao} (sessão principal = recepção)`);
+    settings.model = recepcao;
+  }
+  const ups = settings.hooks?.UserPromptSubmit ?? [];
+  if (globalHook) {
+    if (ups.some((g) => (g.hooks ?? []).some(ehRota))) {
+      settings.hooks.UserPromptSubmit = ups
+        .map((g) => ({ ...g, hooks: (g.hooks ?? []).filter((h) => !ehRota(h)) }))
+        .filter((g) => g.hooks.length);
+      if (!settings.hooks.UserPromptSubmit.length) delete settings.hooks.UserPromptSubmit;
+      if (!Object.keys(settings.hooks).length) delete settings.hooks;
+      note('settings.json: gancho do projeto removido (duplicava o gancho global do usuário)');
+    } else note('settings.json: gancho não adicionado (o gancho global do usuário já roda o roteador)');
+  } else if (!ups.some((g) => (g.hooks ?? []).some(ehRota))) {
+    settings.hooks ??= {};
+    settings.hooks.UserPromptSubmit = [
+      ...ups,
+      {
+        hooks: [
+          {
+            type: 'command',
+            command: 'node',
+            args: ['${CLAUDE_PROJECT_DIR}/.claude/router/route.mjs'],
+            timeout: 10,
+          },
+        ],
+      },
+    ];
+  }
+  write(setRel, JSON.stringify(settings, null, 2) + '\n');
+
+  // 5. settings.local.json (máquina): statusLine com caminho absoluto (barras normais p/ Git Bash)
+  const locRel = path.join('.claude', 'settings.local.json');
+  const local = readJson(path.join(DEST, locRel), {});
+  const shared = settings.statusLine?.command;
+  const slCmd = `node "${path.join(DEST, '.claude', 'router', 'statusline.mjs').replace(/\\/g, '/')}"`;
+  if (shared && !shared.includes('router/statusline.mjs')) {
+    note(`statusLine: projeto já tem uma própria em settings.json — mantida. Para o indicador, use: ${slCmd}`);
+  } else if (local.statusLine?.command && !local.statusLine.command.includes('router/statusline.mjs')) {
+    note(`statusLine: settings.local.json já tem uma própria — mantida. Para o indicador, use: ${slCmd}`);
+  } else {
+    local.statusLine = { type: 'command', command: slCmd };
+    write(locRel, JSON.stringify(local, null, 2) + '\n');
+  }
 }
 
 // 6. CLAUDE.md: upsert do bloco do roteador entre marcadores.
