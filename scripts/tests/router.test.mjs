@@ -762,3 +762,148 @@ test('v2.0: parseOverride escapa prefixo e trata NFD; log-escalation isola sess�
   assert.ok(fs.existsSync(path.join(mp, '.claude', 'router', 'CLAUDE.router.md')));
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
+
+// Destino = pasta do usuário: settings.json e settings.local.json de ~/.claude são globais e não podem mudar.
+const GANCHO_GLOBAL = 'node "${CLAUDE_PROJECT_DIR}/.claude/router/route.mjs"';
+const AVISO_HOME = /destino é a pasta do usuário.*model, ganchos e statusLine globais mantidos/;
+const MUDOU_SETTINGS = /settings\.json: |(criado|atualizado): .*settings(\.local)?\.json|statusLine: /;
+
+function homeTemporaria({ settings, local } = {}) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'roteador-destino-home-'));
+  const home = path.join(base, 'Home');
+  const claude = path.join(home, '.claude');
+  fs.mkdirSync(path.join(claude, 'router'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'router', 'VERSION'), '0.0.1\n');
+  if (settings) fs.writeFileSync(path.join(claude, 'settings.json'), settings);
+  if (local) fs.writeFileSync(path.join(claude, 'settings.local.json'), local);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, AGENTIC_OS_HOME: REPO };
+  // Trava de segurança: o processo filho tem de enxergar a pasta temporária como home, nunca a real.
+  const visto = spawnSync(process.execPath, ['-p', 'os.homedir()'], { encoding: 'utf8', env }).stdout.trim();
+  assert.equal(visto, home);
+  return {
+    base,
+    home,
+    instalar: (dest, ...extra) =>
+      spawnSync(process.execPath, [path.join(REPO, 'scripts', 'install-router.mjs'), dest, '--no-key-check', ...extra], {
+        encoding: 'utf8',
+        env,
+      }),
+    atualizar: () =>
+      spawnSync(process.execPath, [path.join(claude, 'router', 'update.mjs'), '--no-key-check'], { encoding: 'utf8', env }),
+    ler: (f) => {
+      const p = path.join(claude, f);
+      return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+    },
+  };
+}
+
+// Formatação fora do padrão de propósito: qualquer regravação muda os bytes.
+const HOME_SETTINGS = `{ "model":"sonnet",
+   "hooks": {"UserPromptSubmit":[ {"hooks":[{"type":"command","command":"echo outro"}]},
+      {"hooks":[{"type":"command","command":${JSON.stringify(GANCHO_GLOBAL)}}]} ]}}`;
+const HOME_LOCAL = '{"permissions":{ "allow":["Read(*)"] }}';
+const VERSAO = JSON.parse(fs.readFileSync(path.join(REPO, '.claude-plugin', 'plugin.json'), 'utf8')).version;
+
+test('instalador na pasta do usuário: settings globais intactos, resto atualizado', () => {
+  const h = homeTemporaria({ settings: HOME_SETTINGS, local: HOME_LOCAL });
+  const cfgHome = path.join(h.home, '.claude', 'router', 'config.json');
+  fs.writeFileSync(cfgHome, JSON.stringify({ ...cfg, domain_summary: 'personalizado' }));
+
+  const r = h.instalar(h.home);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(h.ler('settings.json'), HOME_SETTINGS);
+  assert.equal(h.ler('settings.local.json'), HOME_LOCAL);
+  assert.match(r.stdout, AVISO_HOME);
+  assert.doesNotMatch(r.stdout, MUDOU_SETTINGS);
+  assert.doesNotMatch(r.stdout, /nenhum gancho global/);
+
+  // O resto da instalação segue como antes.
+  assert.equal(h.ler('router/VERSION').trim(), VERSAO);
+  assert.equal(JSON.parse(fs.readFileSync(cfgHome, 'utf8')).domain_summary, 'personalizado');
+  assert.ok(h.ler('router/route.mjs') && h.ler('commands/router-update.md') && h.ler('agents/rapido.md'));
+  assert.ok(fs.existsSync(path.join(h.home, 'automation', 'procedures', 'route.md')));
+  assert.match(fs.readFileSync(path.join(h.home, 'CLAUDE.md'), 'utf8'), /agentic-os:router:start/);
+  assert.match(fs.readFileSync(path.join(h.home, '.gitignore'), 'utf8'), /decisions\.jsonl/);
+
+  // Caminho real do /router-update: ~/.claude/router/update.mjs chama o instalador com a própria home.
+  const u = h.atualizar();
+  assert.equal(u.status, 0, u.stderr);
+  assert.match(u.stdout, AVISO_HOME);
+  assert.equal(h.ler('settings.json'), HOME_SETTINGS);
+  assert.equal(h.ler('settings.local.json'), HOME_LOCAL);
+  fs.rmSync(h.base, { recursive: true, force: true });
+});
+
+test('instalador na pasta do usuário sem gancho global: não acrescenta nada e avisa', () => {
+  const semGancho = '{ "theme":"dark" }';
+  for (const settings of [semGancho, undefined]) {
+    const h = homeTemporaria({ settings });
+    const r = h.instalar(h.home);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(h.ler('settings.json'), settings ?? null);
+    assert.equal(h.ler('settings.local.json'), null);
+    assert.match(r.stdout, AVISO_HOME);
+    assert.match(r.stdout, /nenhum gancho global do roteador/);
+    fs.rmSync(h.base, { recursive: true, force: true });
+  }
+});
+
+test('instalador na pasta do usuário: reconhece variações do caminho', () => {
+  const h = homeTemporaria({ settings: HOME_SETTINGS, local: HOME_LOCAL });
+  const link = path.join(h.base, 'atalho');
+  fs.symlinkSync(h.home, link, 'junction');
+  const variacoes = [h.home + path.sep, h.home + '/', link];
+  if (process.platform === 'win32') {
+    variacoes.push(h.home.toUpperCase(), h.home.toLowerCase(), h.home.replace(/\\/g, '/'), h.home.replace(/\\([^\\]*)$/, '/$1/'));
+  }
+  for (const v of variacoes) {
+    const r = h.instalar(v);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(h.ler('settings.json'), HOME_SETTINGS, v);
+    assert.equal(h.ler('settings.local.json'), HOME_LOCAL, v);
+    assert.match(r.stdout, AVISO_HOME, v);
+  }
+  fs.unlinkSync(link);
+  fs.rmSync(h.base, { recursive: true, force: true });
+});
+
+test('instalador em projeto comum (dentro da home): remove o gancho duplicado e não toca nos settings da home', () => {
+  const h = homeTemporaria({ settings: HOME_SETTINGS, local: HOME_LOCAL });
+  const proj = path.join(h.home, 'projeto');
+  fs.mkdirSync(path.join(proj, '.claude'), { recursive: true });
+  const projSettings = path.join(proj, '.claude', 'settings.json');
+  const outro = { hooks: [{ type: 'command', command: 'echo do-projeto' }] };
+  fs.writeFileSync(
+    projSettings,
+    JSON.stringify({ hooks: { UserPromptSubmit: [outro, { hooks: [{ type: 'command', command: GANCHO_GLOBAL }] }] } }),
+  );
+  const r = h.instalar(proj);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /gancho do projeto removido/);
+  assert.doesNotMatch(r.stdout, AVISO_HOME);
+  const s = JSON.parse(fs.readFileSync(projSettings, 'utf8'));
+  assert.equal(s.model, 'haiku');
+  assert.deepEqual(s.hooks.UserPromptSubmit, [outro]);
+  const local = JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'settings.local.json'), 'utf8'));
+  assert.match(local.statusLine.command, /router\/statusline\.mjs/);
+  assert.equal(h.ler('settings.json'), HOME_SETTINGS);
+  assert.equal(h.ler('settings.local.json'), HOME_LOCAL);
+  fs.rmSync(h.base, { recursive: true, force: true });
+});
+
+test('instalador --dry-run na pasta do usuário: não escreve nada nem anuncia mudança em settings', () => {
+  const h = homeTemporaria({ settings: HOME_SETTINGS, local: HOME_LOCAL });
+  const foto = () =>
+    fs
+      .readdirSync(h.home, { recursive: true })
+      .map(String)
+      .sort()
+      .map((f) => [f, fs.statSync(path.join(h.home, f)).isFile() ? fs.readFileSync(path.join(h.home, f), 'utf8') : null]);
+  const antes = foto();
+  const r = h.instalar(h.home, '--dry-run');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(foto(), antes);
+  assert.doesNotMatch(r.stdout, MUDOU_SETTINGS);
+  assert.match(r.stdout, AVISO_HOME);
+  fs.rmSync(h.base, { recursive: true, force: true });
+});
