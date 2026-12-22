@@ -2188,7 +2188,7 @@ Anotar `number`, `url`, `id` do Project.
 
 - [ ] **Step 2: Detect real**
 
-Run: `node "G:/Meu Drive/CDEV/Skill/Agentic OS/scripts/github-setup.mjs" detect --project <N> --analista <login-do-analista>`
+Run: `node "<pasta-do-plugin>/scripts/github-setup.mjs" detect --project <N> --analista <login-do-analista>`
 Expected: `ok:true`, `repo` = `rasecagapito/agenticos-sandbox-governanca`, `status_project.opcoes` com as opções padrão do Project (ex.: Todo / In Progress / Done), `protecao.estado` = `nenhuma` ou `indisponivel_no_plano`.
 Registrar qual veio (responde a dúvida do plano pago).
 
@@ -2196,7 +2196,7 @@ Registrar qual veio (responde a dúvida do plano pago).
 
 Escrever a ficha (valores do Step 2) em `.agentic-os/wizard-estado.json`, então:
 ```bash
-node "G:/Meu Drive/CDEV/Skill/Agentic OS/scripts/install-governanca.mjs" . --ficha-json .agentic-os/wizard-estado.json
+node "<pasta-do-plugin>/scripts/install-governanca.mjs" . --ficha-json .agentic-os/wizard-estado.json
 node .agentic-os/bin/github-setup.mjs apply --dry-run
 node .agentic-os/bin/github-setup.mjs apply
 ```

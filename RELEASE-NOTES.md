@@ -174,7 +174,7 @@ Atualizar: `claude plugin marketplace update agentic-os`, `claude plugin update 
 # Agentic OS v1.8.4
 
 **Correção: roteador rodando duas vezes por mensagem.** Em máquinas com um gancho global de usuário que já
-executa o `route.mjs` do projeto (caso do Agente de Cargas B1, `jev-com-env.mjs`), o gancho do instalador
+executa o `route.mjs` do projeto, o gancho do instalador
 somava uma segunda execução: cada decisão ia duas vezes para o registro e o painel, e o Jev seria chamado em dobro.
 
 - `scripts/install-router.mjs` procura esse gancho em `~/.claude/settings.json` e `settings.local.json`. Se

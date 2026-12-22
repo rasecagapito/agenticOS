@@ -23,3 +23,14 @@ start-opencode.ps1
 docs/OPENCODE-QWEN-TOKEN-PLAN.md
 docs/jev/
 .superpowers/
+
+# Roteador de modelos (log local)
+.claude/router/decisions.jsonl
+
+# Estado local do /orquestrar
+.agentic-os/orquestracao.json
+
+# Instalacao local do roteador neste repo (so na raiz; template/ continua versionado)
+/.claude/
+/CLAUDE.md
+/automation/
