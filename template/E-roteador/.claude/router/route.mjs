@@ -337,6 +337,7 @@ export function keyWarning(cfg, chave, d) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // Encerra ao terminar: conexão ou processo filho pendente não pode segurar o gancho até o limite do settings.
-  main().catch(() => {}).finally(() => process.exit(0));
+  // Termina sozinho: process.exit logo depois do fetch aborta o Node 25 no Windows (código 3221226505).
+  // O timer não segura o processo; só age se algo pendente (ex.: conexão que não completa) o mantiver vivo.
+  main().catch(() => {}).finally(() => setTimeout(() => process.exit(0), 200).unref());
 }

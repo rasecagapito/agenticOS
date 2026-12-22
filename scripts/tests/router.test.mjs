@@ -106,20 +106,27 @@ function mockJev(handler) {
     const srv = http.createServer((req, res) => {
       let b = '';
       req.on('data', (c) => (b += c));
-      req.on('end', () => handler(req, JSON.parse(b || '{}'), res));
+      req.on('end', () => {
+        // Cabeçalhos do tamanho dos de um serviço real: com resposta mínima, a falha de saída da 2.3.6 não aparece.
+        for (let i = 0; i < 20; i++) res.setHeader(`x-teste-${i}`, 'v'.repeat(100));
+        handler(req, JSON.parse(b || '{}'), res);
+      });
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
   });
 }
 
 function runHook(proj, prompt, env = {}, sessao = 't') {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [path.join(proj, '.claude', 'router', 'route.mjs')], {
       env: { ...process.env, ...env },
     });
     let out = '';
+    let err = '';
     p.stdout.on('data', (c) => (out += c));
-    p.on('close', () => resolve(out));
+    p.stderr.on('data', (c) => (err += c));
+    // O código importa: um gancho que aborta depois de escrever o JSON passaria despercebido.
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`o gancho saiu com ${code}: ${err}`))));
     p.stdin.end(JSON.stringify({ prompt, session_id: sessao, cwd: proj }));
   });
 }
@@ -1080,4 +1087,41 @@ test('v2.3.6 instalador: avisa quando o limite do gancho no settings é curto pa
   fs.writeFileSync(f, JSON.stringify(s));
   assert.match(p.instalar(), /o gancho do roteador tem limite de 5 s, curto para o prazo interno de 7500 ms/);
   fs.rmSync(p.proj, { recursive: true, force: true });
+});
+
+// ---- v2.3.7: saída do gancho ----
+test('v2.3.7 saída: código 0, sem asserção do Node e JSON inteiro, sem forçar o encerramento', async (t) => {
+  const p = await projetoV24(t);
+  const rodar = (...argsNode) =>
+    new Promise((resolve) => {
+      const h = spawn(process.execPath, [...argsNode, path.join(p.router, 'route.mjs')], { env: { ...process.env, TYPESAFE_API_KEY: 'k' } });
+      const r = { out: '', err: '' };
+      h.stdout.on('data', (c) => (r.out += c));
+      h.stderr.on('data', (c) => (r.err += c));
+      h.on('close', (codigo) => resolve({ ...r, codigo }));
+      h.stdin.end(JSON.stringify({ prompt: 'investigue o erro no cadastro', session_id: 'x' }));
+    });
+  for (let i = 0; i < 10; i++) {
+    const r = await rodar();
+    assert.deepEqual([r.codigo, r.err], [0, ''], `rodada ${i + 1}`);
+    assert.match(JSON.parse(r.out).hookSpecificOutput.additionalContext, /ROTEADOR: .*subagent_type="profundo"/);
+  }
+  // A asserção só ocorre em algumas versões do Node no Windows. Esta parte vale em qualquer uma: com a resposta
+  // recebida, o processo termina sozinho, sem process.exit.
+  const vigia = path.join(p.proj, 'vigia.mjs');
+  fs.writeFileSync(vigia, `import fs from 'node:fs'; const sair = process.exit; process.exit = (c) => { fs.writeSync(2, 'process.exit chamado'); sair(c); };`);
+  const r = await rodar('--import', pathToFileURL(vigia).href);
+  assert.deepEqual([r.codigo, r.err], [0, '']);
+});
+
+test('v2.3.7 saída: conexão que não completa e state_command travado não seguram o gancho', async (t) => {
+  const p = await projetoV24(t, {
+    cfg: { prazo_gancho_ms: 2500, state_command: { cmd: `"${process.execPath}" -e "setTimeout(() => {}, 15000)"`, timeout_ms: 1000 } },
+  });
+  p.config((c) => (c.classifier.endpoint = 'http://10.255.255.1:81/')); // sem rota: a tentativa de conexão dura uns 10 s
+  const t0 = Date.now();
+  const texto = await p.dizer('investigue o erro no cadastro', 'r1');
+  const ms = Date.now() - t0;
+  assert.match(texto, /classificador indisponível → delegar a subagent_type="profundo"/);
+  assert.ok(ms < 7500, `o gancho levou ${ms} ms`); // prazo 2,5 s + até 1 s do taskkill + 0,2 s, com folga
 });

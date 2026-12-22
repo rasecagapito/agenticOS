@@ -31,20 +31,27 @@ function mockJev(handler) {
     const srv = http.createServer((req, res) => {
       let b = '';
       req.on('data', (c) => (b += c));
-      req.on('end', () => handler(req, JSON.parse(b || '{}'), res));
+      req.on('end', () => {
+        // Cabeçalhos do tamanho dos de um serviço real: com resposta mínima, a falha de saída da 2.3.6 não aparece.
+        for (let i = 0; i < 20; i++) res.setHeader(`x-teste-${i}`, 'v'.repeat(100));
+        handler(req, JSON.parse(b || '{}'), res);
+      });
     });
     srv.listen(0, '127.0.0.1', () => resolve(srv));
   });
 }
 
 function runHook(proj, prompt, env = {}, sessao = 't22') {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [path.join(proj, '.claude', 'router', 'route.mjs')], {
       env: { ...process.env, ...env },
     });
     let out = '';
+    let err = '';
     p.stdout.on('data', (c) => (out += c));
-    p.on('close', () => resolve(out));
+    p.stderr.on('data', (c) => (err += c));
+    // O código importa: um gancho que aborta depois de escrever o JSON passaria despercebido.
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`o gancho saiu com ${code}: ${err}`))));
     p.stdin.end(JSON.stringify({ prompt, session_id: sessao, cwd: proj }));
   });
 }
